@@ -38,6 +38,10 @@
                 <span class="slot-lbl" id="hudSpeedLbl">KM/S</span>
                 <span class="slot-val speed-val" id="hudSpeed">0</span>
               </div>
+              <div class="mini-stat">
+                <span class="slot-lbl">VİTES</span>
+                <span class="slot-val" id="hudGear">G1</span>
+              </div>
               <div class="mini-stat" id="hudTimeWrap">
                 <span class="slot-lbl" data-i18n="time">SÜRE</span>
                 <span class="slot-val" id="hudTime">42s</span>
@@ -54,9 +58,15 @@
             </div>
           </div>
 
-          <div class="nitro-bar-wrap">
-            <div id="nitroBar" class="nitro-bar"></div>
-            <span class="nitro-lbl">🔥 NITRO <span id="nitroPct">70%</span></span>
+          <div class="gauges-row">
+            <div class="rpm-bar-wrap">
+              <div id="rpmBar" class="rpm-bar"></div>
+              <span class="nitro-lbl">RPM</span>
+            </div>
+            <div class="nitro-bar-wrap">
+              <div id="nitroBar" class="nitro-bar"></div>
+              <span class="nitro-lbl">🔥 NITRO <span id="nitroPct">70%</span></span>
+            </div>
           </div>
 
           <div id="toastBanner" class="toast-banner hidden"></div>

@@ -140,11 +140,34 @@ body,
   justify-content: center;
 }
 
+.gauges-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  align-items: center;
+}
+
+.rpm-bar-wrap {
+  position: relative;
+  width: min(140px, 34vw);
+  height: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.rpm-bar {
+  height: 100%;
+  width: 40%;
+  background: linear-gradient(90deg, #34d399, #fbbf24, #ef4444);
+  transition: width 0.06s linear;
+}
+
 .nitro-bar-wrap {
   position: relative;
-  width: min(280px, 74vw);
-  height: 18px;
-  align-self: center;
+  width: min(210px, 50vw);
+  height: 16px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(56, 189, 248, 0.35);
   border-radius: 999px;
