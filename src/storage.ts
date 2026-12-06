@@ -1,71 +1,86 @@
 import { Lang } from './i18n';
 
-export interface SupercarDef {
+export interface DragCarDef {
   id: string;
   name: string;
+  subtitleTr: string;
+  subtitleEn: string;
   price: number;
+  bodyStyle: 'wagon' | 'sedan' | 'hatch' | 'coupe';
   bodyColor: string;
-  accentColor: string;
-  maxSpeedKmh: number;
-  accelMult: number;
-  handlingMult: number;
-  nitroMult: number;
-  emoji: string;
+  rimColor: string;
+  baseHp: number;
+  baseTorqueNm: number;
+  maxBoostBar: number;
+  redlineRpm: number;
+  smokeColor: string;
 }
 
-export const SUPERCARS: SupercarDef[] = [
+export const SUPERCARS: DragCarDef[] = [
   {
-    id: 'viper',
-    name: 'Viper GT-R',
+    id: 'b5_tdi',
+    name: 'Passat B5 1.9 TDI',
+    subtitleTr: 'Dizel tork canavarı • Klasik siyah duman',
+    subtitleEn: 'Diesel torque sleeper • Heavy soot launch',
     price: 0,
-    bodyColor: '#ef233c',
-    accentColor: '#ffd166',
-    maxSpeedKmh: 285,
-    accelMult: 1.0,
-    handlingMult: 1.0,
-    nitroMult: 1.0,
-    emoji: '🏎️'
+    bodyStyle: 'wagon',
+    bodyColor: '#1b4332',
+    rimColor: '#cbd5e1',
+    baseHp: 210,
+    baseTorqueNm: 460,
+    maxBoostBar: 2.1,
+    redlineRpm: 5200,
+    smokeColor: 'rgba(55, 65, 81, 0.58)'
   },
   {
-    id: 'phantom',
-    name: 'Phantom EV-X',
-    price: 450,
-    bodyColor: '#00bbf9',
-    accentColor: '#00f5d4',
-    maxSpeedKmh: 315,
-    accelMult: 1.15,
-    handlingMult: 1.12,
-    nitroMult: 1.1,
-    emoji: '⚡'
+    id: 'e60_30d',
+    name: 'E60 530d Stage 2',
+    subtitleTr: '6 silindir sıralı dizel • Yüksek tork',
+    subtitleEn: 'Inline-6 turbo diesel • High midrange pull',
+    price: 500,
+    bodyStyle: 'sedan',
+    bodyColor: '#94a3b8',
+    rimColor: '#e2e8f0',
+    baseHp: 315,
+    baseTorqueNm: 680,
+    maxBoostBar: 2.5,
+    redlineRpm: 5400,
+    smokeColor: 'rgba(71, 85, 105, 0.55)'
   },
   {
-    id: 'hyperion',
-    name: 'Apex Hyperion',
-    price: 1100,
-    bodyColor: '#9b5de5',
-    accentColor: '#f15bb5',
-    maxSpeedKmh: 345,
-    accelMult: 1.24,
-    handlingMult: 1.2,
-    nitroMult: 1.25,
-    emoji: '🚀'
+    id: 'mk7_gti',
+    name: 'Golf Mk7 R-Tune',
+    subtitleTr: 'DSG hızlı vites • Hafif şasi & yüksek devir',
+    subtitleEn: 'Quick-shift hatch • Lightweight & high rev',
+    price: 1150,
+    bodyStyle: 'hatch',
+    bodyColor: '#1d4ed8',
+    rimColor: '#fbbf24',
+    baseHp: 420,
+    baseTorqueNm: 540,
+    maxBoostBar: 2.4,
+    redlineRpm: 6800,
+    smokeColor: 'rgba(203, 213, 225, 0.45)'
   },
   {
-    id: 'solaris',
-    name: 'Solaris V12',
-    price: 2200,
-    bodyColor: '#fbbf24',
-    accentColor: '#ffffff',
-    maxSpeedKmh: 380,
-    accelMult: 1.35,
-    handlingMult: 1.28,
-    nitroMult: 1.4,
-    emoji: '👑'
+    id: 'r35_gtr',
+    name: 'Apex GT-R Twin Turbo',
+    subtitleTr: 'AWD launch control • 9 saniyelik 1/4 mil canavarı',
+    subtitleEn: 'AWD launch monster • 9-second 1/4-mile beast',
+    price: 2400,
+    bodyStyle: 'coupe',
+    bodyColor: '#b91c1c',
+    rimColor: '#1e293b',
+    baseHp: 680,
+    baseTorqueNm: 820,
+    maxBoostBar: 2.9,
+    redlineRpm: 7200,
+    smokeColor: 'rgba(226, 232, 240, 0.48)'
   }
 ];
 
 export interface TuningDef {
-  id: 'engine' | 'turbo' | 'nitro' | 'handling';
+  id: 'turbo' | 'ecu' | 'gearbox' | 'slicks';
   nameTr: string;
   nameEn: string;
   descTr: string;
@@ -76,10 +91,10 @@ export interface TuningDef {
 }
 
 export const TUNING_DEFS: TuningDef[] = [
-  { id: 'engine', nameTr: 'V12 Motor', nameEn: 'Engine Block', descTr: 'Maksimum hız +12 km/s', descEn: 'Top Speed +12 km/h', maxLevel: 6, baseCost: 120, emoji: '⚙️' },
-  { id: 'turbo', nameTr: 'Çift Turbo', nameEn: 'Twin Turbo', descTr: 'Hızlanma gücü +%10', descEn: 'Acceleration +10%', maxLevel: 6, baseCost: 110, emoji: '💨' },
-  { id: 'nitro', nameTr: 'Nitro Enjeksiyonu', nameEn: 'Nitro Tank', descTr: 'Nitro süresi & gücü +%14', descEn: 'Nitro capacity +14%', maxLevel: 6, baseCost: 100, emoji: '🔥' },
-  { id: 'handling', nameTr: 'Aero Süspansiyon', nameEn: 'Aero Grip', descTr: 'Viraj & şerit hakimiyeti +%12', descEn: 'Cornering grip +12%', maxLevel: 6, baseCost: 90, emoji: '🛞' }
+  { id: 'turbo', nameTr: 'Hibrit Büyük Turbo', nameEn: 'Hybrid Big Turbo', descTr: '+0.25 BAR Boost & +35 HP', descEn: '+0.25 BAR Boost & +35 HP', maxLevel: 6, baseCost: 120, emoji: '🐌' },
+  { id: 'ecu', nameTr: 'Stage ECU & Enjektör', nameEn: 'Stage ECU Remap', descTr: 'Motor gücü & tork +%12', descEn: 'Engine HP & Torque +12%', maxLevel: 6, baseCost: 110, emoji: '💻' },
+  { id: 'gearbox', nameTr: 'Kısa Oranlı Şanzıman', nameEn: 'Close-Ratio Gearbox', descTr: 'Vites tepkisi & ivme +%10', descEn: 'Faster shift & pull +10%', maxLevel: 6, baseCost: 100, emoji: '⚙️' },
+  { id: 'slicks', nameTr: 'Drag Slick Lastikler', nameEn: 'Drag Slick Tires', descTr: 'Kalkış tutuşu & 0-100 +%12', descEn: 'Launch traction & 0-100 +12%', maxLevel: 6, baseCost: 90, emoji: '🛞' }
 ];
 
 export interface SeasonTier {
@@ -91,18 +106,18 @@ export interface SeasonTier {
 }
 
 export const SEASON_TIERS: SeasonTier[] = [
-  { id: 'r1', xpReq: 1500, rewardCredits: 250, titleTr: 'Kademe 1: Gece Sürüşü', titleEn: 'Tier 1: Night Run' },
-  { id: 'r2', xpReq: 5000, rewardCredits: 500, titleTr: 'Kademe 2: Neon Drift', titleEn: 'Tier 2: Neon Drift' },
-  { id: 'r3', xpReq: 12000, rewardCredits: 900, titleTr: 'Kademe 3: Süpersonik', titleEn: 'Tier 3: Supersonic' },
-  { id: 'r4', xpReq: 25000, rewardCredits: 1600, titleTr: 'Kademe 4: Apex Şampiyonu', titleEn: 'Tier 4: Apex Champion' }
+  { id: 'r1', xpReq: 400, rewardCredits: 250, titleTr: 'Kademe 1: Gece Pisti', titleEn: 'Tier 1: Night Strip' },
+  { id: 'r2', xpReq: 1200, rewardCredits: 500, titleTr: 'Kademe 2: Dizel Savaşı', titleEn: 'Tier 2: Diesel Battle' },
+  { id: 'r3', xpReq: 3000, rewardCredits: 900, titleTr: 'Kademe 3: 2.8 BAR Kulübü', titleEn: 'Tier 3: 2.8 BAR Club' },
+  { id: 'r4', xpReq: 6000, rewardCredits: 1600, titleTr: 'Kademe 4: 9 Saniye Efsanesi', titleEn: 'Tier 4: 9-Second Legend' }
 ];
 
 export interface SaveData {
   lang: Lang;
   muted: boolean;
   driverName: string;
-  bestScore: number;
-  bestSpeed: number;
+  bestEtSec: number; // 0 means no run yet
+  bestZeroHundred: number;
   credits: number;
   seasonXp: number;
   claimedTiers: string[];
@@ -111,16 +126,16 @@ export interface SaveData {
   tuning: Record<TuningDef['id'], number>;
   totalRaces: number;
   vipAdFree: boolean;
-  localLeaderboard: { name: string; score: number; speed: number; date: string }[];
+  localLeaderboard: { name: string; etSec: number; trapKmh: number; car: string }[];
 }
 
-const KEY = 'apex_velocity_save_v1';
+const KEY = 'apex_drag_dyno_save_v1';
 
 const DEFAULT_LB = [
-  { name: 'DriftKing_TR', score: 32400, speed: 368, date: '2026-12-06' },
-  { name: 'NeonGhost', score: 21800, speed: 341, date: '2026-12-06' },
-  { name: 'ApexPilot', score: 13500, speed: 312, date: '2026-12-05' },
-  { name: 'TurboX', score: 6800, speed: 285, date: '2026-12-05' }
+  { name: 'DynoKing_PL', etSec: 9.482, trapKmh: 248, car: 'Apex GT-R Twin Turbo' },
+  { name: 'DieselMafia_TR', etSec: 10.640, trapKmh: 218, car: 'E60 530d Stage 2' },
+  { name: 'TurboPassat', etSec: 11.425, trapKmh: 202, car: 'Passat B5 1.9 TDI' },
+  { name: 'StreetTuner', etSec: 12.890, trapKmh: 184, car: 'Passat B5 1.9 TDI' }
 ];
 
 export function loadSave(): SaveData {
@@ -131,19 +146,19 @@ export function loadSave(): SaveData {
       return {
         lang: p.lang === 'en' ? 'en' : 'tr',
         muted: Boolean(p.muted),
-        driverName: p.driverName || 'Apex Pilot',
-        bestScore: p.bestScore || 0,
-        bestSpeed: p.bestSpeed || 0,
-        credits: p.credits ?? 200,
+        driverName: p.driverName || 'Dyno Pilot',
+        bestEtSec: p.bestEtSec || 0,
+        bestZeroHundred: p.bestZeroHundred || 0,
+        credits: p.credits ?? 250,
         seasonXp: p.seasonXp || 0,
         claimedTiers: p.claimedTiers || [],
-        unlockedCars: p.unlockedCars?.length ? p.unlockedCars : ['viper'],
-        equippedCar: p.equippedCar || 'viper',
+        unlockedCars: p.unlockedCars?.length ? p.unlockedCars : ['b5_tdi'],
+        equippedCar: p.equippedCar || 'b5_tdi',
         tuning: {
-          engine: p.tuning?.engine || 0,
           turbo: p.tuning?.turbo || 0,
-          nitro: p.tuning?.nitro || 0,
-          handling: p.tuning?.handling || 0
+          ecu: p.tuning?.ecu || 0,
+          gearbox: p.tuning?.gearbox || 0,
+          slicks: p.tuning?.slicks || 0
         },
         totalRaces: p.totalRaces || 0,
         vipAdFree: Boolean(p.vipAdFree),
@@ -157,15 +172,15 @@ export function loadSave(): SaveData {
   return {
     lang: browserLang,
     muted: false,
-    driverName: 'Apex Pilot',
-    bestScore: 0,
-    bestSpeed: 0,
-    credits: 200,
+    driverName: 'Dyno Pilot',
+    bestEtSec: 0,
+    bestZeroHundred: 0,
+    credits: 250,
     seasonXp: 0,
     claimedTiers: [],
-    unlockedCars: ['viper'],
-    equippedCar: 'viper',
-    tuning: { engine: 0, turbo: 0, nitro: 0, handling: 0 },
+    unlockedCars: ['b5_tdi'],
+    equippedCar: 'b5_tdi',
+    tuning: { turbo: 0, ecu: 0, gearbox: 0, slicks: 0 },
     totalRaces: 0,
     vipAdFree: false,
     localLeaderboard: [...DEFAULT_LB]

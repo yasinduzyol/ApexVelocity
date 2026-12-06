@@ -1,91 +1,61 @@
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { audio } from './audio';
 import { Lang, RaceMode, TRANSLATIONS } from './i18n';
-import { SaveData, SupercarDef, SUPERCARS } from './storage';
+import { DragCarDef, SaveData, SUPERCARS } from './storage';
 
-export interface RaceRunStats {
-  score: number;
-  mode: RaceMode;
-  topSpeedKmh: number;
-  nearMisses: number;
+export interface DragRunStats {
+  won: boolean;
+  etSec: number;
+  rivalEtSec: number;
+  rtSec: number;
+  zeroHundredSec: number;
+  trapKmh: number;
+  maxBar: number;
+  perfectShifts: number;
   creditsEarned: number;
-  reason: 'time' | 'crash';
+  mode: RaceMode;
 }
 
-interface RoadSegment {
-  index: number;
-  curve: number;
-  y: number;
-  isCheckpoint: boolean;
-}
-
-interface TrafficCar {
-  z: number;
-  lane: number;
-  speed: number;
-  color: string;
-  kind: 'coupe' | 'sedan' | 'suv' | 'truck';
-  passed: boolean;
-}
-
-interface Building {
-  xFrac: number;
-  w: number;
-  h: number;
-  windows: { rx: number; ry: number; col: string }[];
-  beacon: boolean;
-}
-
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  color: string;
-  alpha: number;
-  life: number;
-  maxLife: number;
-  kind: 'spark' | 'smoke';
-}
-
-interface FloatText {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  life: number;
-  maxLife: number;
-}
-
-export interface RaceHudState {
-  score: number;
+export interface DragHudState {
+  phase: 'staging' | 'racing' | 'finished';
+  treeStep: number; // 0..3 amber, 4 green
+  etSec: number;
+  rtSec: number | null;
+  zeroHundredSec: number | null;
+  progressPct: number;
+  rivalProgressPct: number;
   speedKmh: number;
   gear: number;
-  rpmPct: number;
-  nitroPct: number;
-  nitroActive: boolean;
-  timeLeft: number;
-  shield: number;
-  nearMissCombo: number;
-  mode: RaceMode;
+  rpm: number;
+  redlineRpm: number;
+  boostBar: number;
+  maxBoostBar: number;
+  launchSweetSpot: boolean;
 }
 
-export interface RaceCallbacks {
-  onHud: (s: RaceHudState) => void;
+export interface DragCallbacks {
+  onHud: (s: DragHudState) => void;
   onToast: (msg: string) => void;
-  onGameOver: (stats: RaceRunStats) => void;
+  onFinish: (stats: DragRunStats) => void;
 }
 
-const SEG_LEN = 200;
-const ROAD_W = 2000;
-const TOTAL_SEGS = 900;
-const DRAW_DIST = 105;
+interface SmokeParticle {
+  wx: number; // world meters
+  yOffset: number;
+  vx: number;
+  vy: number;
+  r: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
 
-export class ApexRaceGame {
+const GEAR_RATIOS = [3.35, 2.28, 1.66, 1.28, 1.02, 0.84];
+
+export class ApexDragGame {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private cb: RaceCallbacks;
+  private cb: DragCallbacks;
 
   private width = 0;
   private height = 0;
@@ -97,43 +67,51 @@ export class ApexRaceGame {
   private lastTime = 0;
 
   public lang: Lang = 'tr';
-  private mode: RaceMode = 'circuit';
-  private car!: SupercarDef;
+  private mode: RaceMode = 'quarter';
+  private raceDistM = 402.33;
+  private car!: DragCarDef;
+  private rivalCar!: DragCarDef;
   private save!: SaveData;
 
-  private segments: RoadSegment[] = [];
-  private traffic: TrafficCar[] = [];
-  private skyline: Building[] = [];
-  private raindrops: { x: number; y: number; len: number; spd: number }[] = [];
-  private particles: Particle[] = [];
-  private popups: FloatText[] = [];
+  private phase: 'staging' | 'racing' | 'finished' = 'staging';
+  private stageTimer = 0;
+  private treeStep = 0;
+  private greenTime = 0;
 
-  private position = 0;
-  private playerX = 0;
-  private speed = 0;
-  private maxSpeed = 12800;
-  private steerInput = 0;
-  private steerAngle = 0;
-  private suspBounce = 0;
+  // Player state
+  private throttle = false;
   private braking = false;
-  private nitroWanted = false;
-  private nitro = 70;
-  private nitroActive = false;
-  private prevGear = 1;
+  private playerDist = 0;
+  private playerSpeedMs = 0;
+  private gear = 1;
+  private rpm = 900;
+  private boostBar = 0;
+  private maxBoostBar = 2.1;
+  private maxBoostSeen = 0;
+  private wheelAngle = 0;
+  private squatPitch = 0;
+  private shiftBoostTimer = 0;
   private backfireTimer = 0;
+  private perfectShifts = 0;
 
-  private score = 0;
-  private topSpeedKmh = 0;
-  private nearMisses = 0;
-  private nearMissCombo = 0;
-  private comboTimer = 0;
-  private shield = 3;
-  private invulnTimer = 0;
-  private shakeTimer = 0;
-  private timeLeft = 45;
-  private lastCheckpointSeg = 0;
+  // Telemetry
+  private etSec = 0;
+  private rtSec: number | null = null;
+  private zeroHundredSec: number | null = null;
+  private trapKmh = 0;
 
-  constructor(canvas: HTMLCanvasElement, cb: RaceCallbacks) {
+  // Rival state
+  private rivalDist = 0;
+  private rivalSpeedMs = 0;
+  private rivalWheelAngle = 0;
+  private rivalEtSec = 0;
+  private rivalFinished = false;
+  private playerFinished = false;
+
+  private particles: SmokeParticle[] = [];
+  private spectators: { xM: number; col: string; h: number }[] = [];
+
+  constructor(canvas: HTMLCanvasElement, cb: DragCallbacks) {
     this.canvas = canvas;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D unavailable');
@@ -142,13 +120,10 @@ export class ApexRaceGame {
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.buildTrack();
-    this.buildSkyline();
-    this.raindrops = Array.from({ length: 70 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      len: 14 + Math.random() * 22,
-      spd: 1.4 + Math.random() * 1.1
+    this.spectators = Array.from({ length: 42 }, (_, i) => ({
+      xM: -4 + i * 2.2 + Math.random() * 1.1,
+      col: ['#38bdf8', '#f59e0b', '#e2e8f0', '#ef4444', '#10b981'][i % 5],
+      h: 22 + Math.random() * 8
     }));
   }
 
@@ -161,94 +136,51 @@ export class ApexRaceGame {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
-  private buildSkyline(): void {
-    this.skyline = [];
-    for (let i = 0; i < 34; i++) {
-      const w = 28 + Math.random() * 44;
-      const h = 42 + Math.random() * 125;
-      const windows: { rx: number; ry: number; col: string }[] = [];
-      const cols = Math.floor((w - 8) / 8);
-      const rows = Math.floor((h - 12) / 10);
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (Math.random() > 0.45) {
-            windows.push({
-              rx: 5 + c * 8,
-              ry: 8 + r * 10,
-              col: Math.random() > 0.7 ? '#38bdf8' : '#fde68a'
-            });
-          }
-        }
-      }
-      this.skyline.push({
-        xFrac: i / 34,
-        w,
-        h,
-        windows,
-        beacon: h > 115
-      });
-    }
-  }
-
-  private buildTrack(): void {
-    this.segments = [];
-    for (let i = 0; i < TOTAL_SEGS; i++) {
-      let curve = 0;
-      if (i > 40 && i < 160) curve = 2.2;
-      else if (i >= 200 && i < 340) curve = -2.8;
-      else if (i >= 400 && i < 520) curve = 3.1;
-      else if (i >= 580 && i < 740) curve = -2.4;
-      else if (i >= 780 && i < 860) curve = 1.9;
-
-      const hill = Math.sin(i * 0.045) * 850 + Math.cos(i * 0.022) * 550;
-      this.segments.push({
-        index: i,
-        curve,
-        y: hill,
-        isCheckpoint: i > 0 && i % 225 === 0
-      });
-    }
-  }
-
   public start(mode: RaceMode, save: SaveData, lang: Lang): void {
     this.mode = mode;
+    this.raceDistM = mode === 'quarter' ? 402.33 : 804.67;
     this.save = save;
     this.lang = lang;
+
     this.car = SUPERCARS.find((c) => c.id === save.equippedCar) || SUPERCARS[0];
+    const rivalIdx = (SUPERCARS.findIndex((c) => c.id === this.car.id) + 1) % SUPERCARS.length;
+    this.rivalCar = SUPERCARS[rivalIdx];
 
     this.running = true;
     this.paused = false;
+    this.phase = 'staging';
+    this.stageTimer = 0;
+    this.treeStep = 0;
+    this.greenTime = 0;
 
-    const topKmh = this.car.maxSpeedKmh + save.tuning.engine * 12;
-    this.maxSpeed = (topKmh / 300) * 12800;
-
-    this.position = 0;
-    this.playerX = 0;
-    this.speed = this.maxSpeed * 0.38;
-    this.steerInput = 0;
-    this.steerAngle = 0;
-    this.suspBounce = 0;
+    this.throttle = false;
     this.braking = false;
-    this.nitroWanted = false;
-    this.nitro = 75;
-    this.nitroActive = false;
-    this.prevGear = 1;
+    this.playerDist = 0;
+    this.playerSpeedMs = 0;
+    this.gear = 1;
+    this.rpm = 900;
+    this.boostBar = 0;
+    this.maxBoostBar = this.car.maxBoostBar + save.tuning.turbo * 0.25;
+    this.maxBoostSeen = 0;
+    this.wheelAngle = 0;
+    this.squatPitch = 0;
+    this.shiftBoostTimer = 0;
     this.backfireTimer = 0;
+    this.perfectShifts = 0;
 
-    this.score = 0;
-    this.topSpeedKmh = 0;
-    this.nearMisses = 0;
-    this.nearMissCombo = 0;
-    this.comboTimer = 0;
-    this.shield = 3;
-    this.invulnTimer = 0;
-    this.shakeTimer = 0;
-    this.timeLeft = 42;
-    this.lastCheckpointSeg = 0;
+    this.etSec = 0;
+    this.rtSec = null;
+    this.zeroHundredSec = null;
+    this.trapKmh = 0;
+
+    this.rivalDist = 0;
+    this.rivalSpeedMs = 0;
+    this.rivalWheelAngle = 0;
+    this.rivalEtSec = 0;
+    this.rivalFinished = false;
+    this.playerFinished = false;
 
     this.particles = [];
-    this.popups = [];
-    this.spawnInitialTraffic();
 
     audio.startEngine();
     this.emitHud();
@@ -265,9 +197,8 @@ export class ApexRaceGame {
 
   public setPaused(p: boolean): void {
     this.paused = p;
-    if (p) {
-      audio.stopEngine();
-    } else if (this.running) {
+    if (p) audio.stopEngine();
+    else if (this.running) {
       audio.startEngine();
       this.lastTime = performance.now();
       this.loop(this.lastTime);
@@ -275,41 +206,94 @@ export class ApexRaceGame {
   }
 
   public renderIdle(): void {
-    this.drawSkyAndHorizon(0, performance.now() * 0.001);
+    this.drawScene(0);
   }
 
-  public setSteer(val: number): void {
-    this.steerInput = Math.max(-1, Math.min(1, val));
-  }
-
-  public setBraking(b: boolean): void {
-    this.braking = b;
-  }
-
-  public setNitro(active: boolean): void {
-    if (active && !this.nitroWanted && this.nitro > 8) {
-      audio.playNitro();
-      this.backfireTimer = 0.28;
-      this.haptic(ImpactStyle.Medium);
+  public setThrottle(active: boolean): void {
+    this.throttle = active;
+    if (active && this.phase === 'racing' && this.rtSec === null) {
+      this.rtSec = Math.max(0.012, this.etSec);
+      this.launchBurst();
     }
-    this.nitroWanted = active;
   }
 
-  private spawnInitialTraffic(): void {
-    this.traffic = [];
-    const lanes = [-0.68, -0.23, 0.23, 0.68];
-    const colors = ['#cbd5e1', '#1e293b', '#3b82f6', '#b91c1c', '#d97706', '#475569'];
-    const kinds: TrafficCar['kind'][] = ['coupe', 'sedan', 'suv', 'truck'];
-    const trackLen = TOTAL_SEGS * SEG_LEN;
-    for (let i = 0; i < 30; i++) {
-      const kind = kinds[i % kinds.length];
-      this.traffic.push({
-        z: (3200 + i * (trackLen / 32)) % trackLen,
-        lane: lanes[Math.floor(Math.random() * lanes.length)],
-        speed: kind === 'truck' ? 2800 + Math.random() * 1400 : 3800 + Math.random() * 2800,
-        color: colors[i % colors.length],
-        kind,
-        passed: false
+  public setBraking(active: boolean): void {
+    this.braking = active;
+  }
+
+  public upshift(): void {
+    if (!this.running || this.paused || this.phase !== 'racing' || this.gear >= 6) return;
+    const rpmRatio = this.rpm / this.car.redlineRpm;
+    const isPerfect = rpmRatio >= 0.78 && rpmRatio <= 0.96;
+    const isEarly = rpmRatio < 0.62;
+
+    this.gear++;
+    const prevRatio = GEAR_RATIOS[this.gear - 2];
+    const nextRatio = GEAR_RATIOS[this.gear - 1];
+    this.rpm = Math.max(1800, this.rpm * (nextRatio / prevRatio));
+
+    audio.playShift(isPerfect);
+    this.haptic(isPerfect ? ImpactStyle.Medium : ImpactStyle.Light);
+
+    if (isPerfect) {
+      this.perfectShifts++;
+      this.shiftBoostTimer = 0.75;
+      this.backfireTimer = 0.25;
+      this.boostBar = Math.min(this.maxBoostBar * 1.12, this.boostBar + 0.45);
+      this.cb.onToast(TRANSLATIONS[this.lang].perfectShift);
+      this.spawnExhaustSmoke(5);
+    } else if (isEarly) {
+      this.cb.onToast(TRANSLATIONS[this.lang].earlyShift);
+    }
+    this.emitHud();
+  }
+
+  public downshift(): void {
+    if (!this.running || this.paused || this.phase !== 'racing' || this.gear <= 1) return;
+    const prevRatio = GEAR_RATIOS[this.gear - 1];
+    this.gear--;
+    const nextRatio = GEAR_RATIOS[this.gear - 1];
+    this.rpm = Math.min(this.car.redlineRpm, this.rpm * (nextRatio / prevRatio));
+    audio.playShift(false);
+    this.emitHud();
+  }
+
+  private launchBurst(): void {
+    const sweet = this.rpm >= this.car.redlineRpm * 0.55 && this.rpm <= this.car.redlineRpm * 0.86;
+    this.squatPitch = -0.045;
+    this.boostBar = sweet ? this.maxBoostBar * 0.65 : this.maxBoostBar * 0.35;
+    this.shiftBoostTimer = sweet ? 0.65 : 0;
+    this.spawnLaunchTireSmoke(14);
+    this.haptic(ImpactStyle.Heavy);
+    this.cb.onToast(sweet ? TRANSLATIONS[this.lang].perfectLaunch : TRANSLATIONS[this.lang].goodLaunch);
+  }
+
+  private spawnLaunchTireSmoke(count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        wx: this.playerDist - 1.5 + Math.random() * 0.6,
+        yOffset: -6 - Math.random() * 10,
+        vx: -2 - Math.random() * 5,
+        vy: -12 - Math.random() * 25,
+        r: 10 + Math.random() * 12,
+        color: 'rgba(226, 232, 240, 0.52)',
+        life: 0.75,
+        maxLife: 0.75
+      });
+    }
+  }
+
+  private spawnExhaustSmoke(count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        wx: this.playerDist - 2.3,
+        yOffset: -12 + (Math.random() - 0.5) * 6,
+        vx: -6 - Math.random() * 6,
+        vy: -6 - Math.random() * 14,
+        r: 7 + Math.random() * 8,
+        color: this.car.smokeColor,
+        life: 0.55,
+        maxLife: 0.55
       });
     }
   }
@@ -319,28 +303,25 @@ export class ApexRaceGame {
   }
 
   private emitHud(): void {
-    const kmh = Math.round((this.speed / 12800) * 300);
-    this.topSpeedKmh = Math.max(this.topSpeedKmh, kmh);
-    const gear = Math.min(6, Math.max(1, Math.ceil((kmh / 330) * 6)));
-    if (gear > this.prevGear) {
-      this.backfireTimer = 0.16;
-    }
-    this.prevGear = gear;
-    const gearMin = ((gear - 1) / 6) * 330;
-    const gearMax = (gear / 6) * 330;
-    const rpmPct = Math.min(98, Math.max(22, ((kmh - gearMin) / (gearMax - gearMin)) * 75 + 24));
-
+    const kmh = Math.round(this.playerSpeedMs * 3.6);
+    this.trapKmh = Math.max(this.trapKmh, kmh);
+    this.maxBoostSeen = Math.max(this.maxBoostSeen, this.boostBar);
+    const ratio = this.rpm / this.car.redlineRpm;
     this.cb.onHud({
-      score: Math.floor(this.score),
+      phase: this.phase,
+      treeStep: this.treeStep,
+      etSec: this.etSec,
+      rtSec: this.rtSec,
+      zeroHundredSec: this.zeroHundredSec,
+      progressPct: Math.min(100, (this.playerDist / this.raceDistM) * 100),
+      rivalProgressPct: Math.min(100, (this.rivalDist / this.raceDistM) * 100),
       speedKmh: kmh,
-      gear,
-      rpmPct,
-      nitroPct: Math.floor(this.nitro),
-      nitroActive: this.nitroActive,
-      timeLeft: Math.max(0, Math.ceil(this.timeLeft)),
-      shield: this.shield,
-      nearMissCombo: this.nearMissCombo,
-      mode: this.mode
+      gear: this.gear,
+      rpm: Math.round(this.rpm),
+      redlineRpm: this.car.redlineRpm,
+      boostBar: this.boostBar,
+      maxBoostBar: this.maxBoostBar,
+      launchSweetSpot: ratio >= 0.55 && ratio <= 0.86
     });
   }
 
@@ -350,723 +331,521 @@ export class ApexRaceGame {
     this.lastTime = now;
 
     this.update(dt);
-    this.draw(now * 0.001);
+    this.drawScene(now * 0.001);
 
     this.rafId = requestAnimationFrame(this.loop);
   };
 
   private update(dt: number): void {
-    const trackLen = TOTAL_SEGS * SEG_LEN;
-    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
-    this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    this.shiftBoostTimer = Math.max(0, this.shiftBoostTimer - dt);
     this.backfireTimer = Math.max(0, this.backfireTimer - dt);
-    if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.nearMissCombo = 0;
-    }
+    this.squatPitch += (0 - this.squatPitch) * Math.min(1, dt * 8);
 
-    if (this.mode === 'circuit') {
-      this.timeLeft -= dt;
-      if (this.timeLeft <= 0) {
-        this.triggerGameOver('time');
-        return;
-      }
-    }
+    // 1. Staging Christmas Tree Countdown
+    if (this.phase === 'staging') {
+      this.stageTimer += dt;
+      const prevStep = this.treeStep;
+      if (this.stageTimer >= 2.7) this.treeStep = 4;
+      else if (this.stageTimer >= 2.0) this.treeStep = 3;
+      else if (this.stageTimer >= 1.3) this.treeStep = 2;
+      else if (this.stageTimer >= 0.6) this.treeStep = 1;
 
-    const nitroDrain = 28 / (1 + this.save.tuning.nitro * 0.14);
-    if (this.nitroWanted && this.nitro > 2) {
-      this.nitroActive = true;
-      this.nitro = Math.max(0, this.nitro - nitroDrain * dt);
-      if (this.nitro <= 0) this.nitroActive = false;
-    } else {
-      this.nitroActive = false;
-      this.nitro = Math.min(100, this.nitro + 4 * dt);
-    }
-
-    const accel = this.car.accelMult * (1 + this.save.tuning.turbo * 0.1) * 5600;
-    const curMax = this.maxSpeed * (this.nitroActive ? 1.36 : 1.0);
-
-    if (this.braking) {
-      this.speed = Math.max(this.maxSpeed * 0.2, this.speed - 11500 * dt);
-    } else if (this.speed < curMax) {
-      this.speed = Math.min(curMax, this.speed + accel * (this.nitroActive ? 1.7 : 1) * dt);
-    } else {
-      this.speed = Math.max(curMax, this.speed - 4500 * dt);
-    }
-
-    if (Math.abs(this.playerX) > 1.02) {
-      this.speed = Math.max(this.maxSpeed * 0.42, this.speed - 6800 * dt);
-      this.suspBounce = Math.sin(performance.now() * 0.05) * 4;
-    } else {
-      this.suspBounce = Math.sin(performance.now() * 0.02) * (this.speed / this.maxSpeed) * 1.6;
-    }
-
-    const prevSeg = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
-    this.position = (((this.position + this.speed * dt) % trackLen) + trackLen) % trackLen;
-    const curSegIdx = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
-    const curSeg = this.segments[curSegIdx];
-
-    if (this.mode === 'circuit' && curSegIdx !== prevSeg && curSeg.isCheckpoint && curSegIdx !== this.lastCheckpointSeg) {
-      this.lastCheckpointSeg = curSegIdx;
-      this.timeLeft = Math.min(60, this.timeLeft + 18);
-      this.score += 500;
-      audio.playCheckpoint();
-      this.cb.onToast(TRANSLATIONS[this.lang].checkpointHit);
-    }
-
-    const speedRatio = this.speed / this.maxSpeed;
-    const grip = this.car.handlingMult * (1 + this.save.tuning.handling * 0.12);
-    this.playerX += this.steerInput * dt * 1.95 * grip * Math.max(0.45, speedRatio);
-    this.playerX -= curSeg.curve * 0.19 * speedRatio * dt;
-    this.playerX = Math.max(-1.45, Math.min(1.45, this.playerX));
-
-    this.steerAngle += (this.steerInput * 0.25 - this.steerAngle) * Math.min(1, dt * 12);
-
-    // Realistic tire smoke & asphalt sparks while carving/drifting
-    if (Math.abs(this.steerInput) > 0.3 && speedRatio > 0.6) {
-      const cx = this.width / 2 + this.steerInput * 16;
-      const cy = this.height * 0.85;
-      if (Math.random() < 0.75) {
-        this.particles.push({
-          x: cx + (Math.random() > 0.5 ? -36 : 36),
-          y: cy,
-          vx: (Math.random() - 0.5) * 45 - this.steerInput * 40,
-          vy: 45 + Math.random() * 45,
-          size: 7 + Math.random() * 9,
-          color: 'rgba(203, 213, 225, 0.35)',
-          alpha: 0.4,
-          life: 0.38,
-          maxLife: 0.38,
-          kind: 'smoke'
-        });
-      }
-      if (Math.random() < 0.45) {
-        this.particles.push({
-          x: cx + (Math.random() - 0.5) * 50,
-          y: cy + 4,
-          vx: (Math.random() - 0.5) * 140,
-          vy: 70 + Math.random() * 90,
-          size: 2.2 + Math.random() * 2,
-          color: '#fb923c',
-          alpha: 1,
-          life: 0.24,
-          maxLife: 0.24,
-          kind: 'spark'
-        });
-      }
-      this.score += 14 * dt * 10;
-    }
-
-    this.score += (this.speed / 1000) * dt * 28 * (this.nitroActive ? 1.5 : 1);
-    audio.updateEngine(Math.min(1.3, speedRatio), this.nitroActive);
-
-    // Update rain streaks
-    for (const r of this.raindrops) {
-      r.y += r.spd * dt * (1 + speedRatio * 0.6);
-      r.x -= dt * 0.14;
-      if (r.y > 1.05) {
-        r.y = -0.05;
-        r.x = Math.random() * 1.15;
-      }
-    }
-
-    // Traffic update
-    for (const tc of this.traffic) {
-      tc.z = (tc.z + tc.speed * dt) % trackLen;
-      let dz = tc.z - this.position;
-      if (dz < -trackLen / 2) dz += trackLen;
-      if (dz > trackLen / 2) dz -= trackLen;
-
-      if (dz < -150 && dz > -450 && !tc.passed) {
-        tc.passed = true;
-      } else if (dz > 500) {
-        tc.passed = false;
+      if (this.treeStep !== prevStep && this.treeStep > 0) {
+        audio.playTreeBeep(this.treeStep === 4);
       }
 
-      if (dz > -60 && dz < 165) {
-        const latDist = Math.abs(this.playerX - tc.lane);
-        if (latDist < 0.27 && this.invulnTimer <= 0) {
-          this.shield--;
-          this.invulnTimer = 1.6;
-          this.shakeTimer = 0.35;
-          this.speed = Math.max(this.maxSpeed * 0.28, this.speed * 0.4);
-          this.nearMissCombo = 0;
-          audio.playCrash();
-          this.haptic(ImpactStyle.Heavy);
-          this.spawnCrashSparks(this.width / 2, this.height * 0.8);
-          if (this.shield <= 0) {
-            this.triggerGameOver('crash');
-            return;
-          }
-        } else if (!tc.passed && latDist >= 0.27 && latDist < 0.54 && speedRatio > 0.55) {
-          tc.passed = true;
-          this.nearMisses++;
-          this.nearMissCombo = Math.min(this.nearMissCombo + 1, 10);
-          this.comboTimer = 2.6;
-          const bonus = 150 * this.nearMissCombo;
-          this.score += bonus;
-          this.nitro = Math.min(100, this.nitro + 18);
-          audio.playNearMiss();
-          this.haptic(ImpactStyle.Light);
-          this.popups.push({
-            x: this.width / 2,
-            y: this.height * 0.66,
-            text: `${TRANSLATIONS[this.lang].nearMiss} +${bonus}`,
-            color: '#fbbf24',
-            life: 0.9,
-            maxLife: 0.9
-          });
+      // Free rev on transbrake
+      const targetRpm = this.throttle ? this.car.redlineRpm * 0.78 + Math.sin(this.stageTimer * 38) * 180 : 900;
+      this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 10);
+      this.boostBar = this.throttle ? this.maxBoostBar * 0.45 : 0;
+
+      if (this.treeStep === 4) {
+        this.phase = 'racing';
+        this.greenTime = 0;
+        if (this.throttle) {
+          this.rtSec = 0.038;
+          this.launchBurst();
         }
       }
+      audio.updateEngine(this.rpm / this.car.redlineRpm, this.throttle, this.boostBar);
+      this.emitHud();
+      return;
     }
 
+    // 2. Active Drag Race Physics
+    this.etSec += dt;
+    this.greenTime += dt;
+
+    const totalHp =
+      (this.car.baseHp + this.save.tuning.turbo * 35) * (1 + this.save.tuning.ecu * 0.12);
+    const gearFactor = GEAR_RATIOS[this.gear - 1];
+    const slickGrip = 1 + this.save.tuning.slicks * 0.12;
+    const gearboxFactor = 1 + this.save.tuning.gearbox * 0.1;
+
+    if (this.throttle && this.rtSec !== null && !this.braking) {
+      this.boostBar = Math.min(this.maxBoostBar, this.boostBar + dt * 1.65);
+      // Torque bell curve around 65% RPM
+      const rpmNorm = this.rpm / this.car.redlineRpm;
+      const torqueCurve = rpmNorm > 0.96 ? 0.35 : 0.72 + Math.sin(Math.min(1, rpmNorm) * Math.PI) * 0.55;
+      const shiftSurge = this.shiftBoostTimer > 0 ? 1.24 : 1.0;
+
+      const accel =
+        (totalHp / 210) *
+        gearFactor *
+        torqueCurve *
+        (1 + this.boostBar * 0.22) *
+        slickGrip *
+        gearboxFactor *
+        shiftSurge *
+        3.65;
+
+      this.playerSpeedMs += accel * dt;
+      // Air drag at high speeds
+      this.playerSpeedMs -= (this.playerSpeedMs * this.playerSpeedMs) * 0.00055 * dt;
+
+      if (Math.random() < 0.35) this.spawnExhaustSmoke(1);
+    } else if (this.braking) {
+      this.playerSpeedMs = Math.max(0, this.playerSpeedMs - 22 * dt);
+      this.boostBar = Math.max(0, this.boostBar - dt * 2.5);
+    } else {
+      this.playerSpeedMs = Math.max(0, this.playerSpeedMs - 3.2 * dt);
+      this.boostBar = Math.max(0, this.boostBar - dt * 1.5);
+    }
+
+    // Couple RPM to wheel speed & gear ratio
+    const wheelRpm = this.playerSpeedMs * gearFactor * 102;
+    if (this.throttle && this.rtSec !== null) {
+      this.rpm = Math.min(this.car.redlineRpm, Math.max(1600, wheelRpm + 750));
+      if (this.rpm >= this.car.redlineRpm * 0.985) {
+        // Rev limiter bounce
+        this.rpm = this.car.redlineRpm * (0.95 + Math.random() * 0.04);
+      }
+    } else {
+      this.rpm = Math.max(900, Math.min(this.car.redlineRpm, wheelRpm + 900));
+    }
+
+    this.playerDist += this.playerSpeedMs * dt;
+    this.wheelAngle += (this.playerSpeedMs * dt) / 0.32;
+
+    const kmh = this.playerSpeedMs * 3.6;
+    if (this.zeroHundredSec === null && kmh >= 100) {
+      this.zeroHundredSec = this.etSec;
+    }
+
+    // Rival AI progression
+    if (!this.rivalFinished) {
+      const rivalTopAcc = (this.rivalCar.baseHp / 210) * 8.2;
+      const rivalDrag = 0.00062;
+      const targetWait = 0.14;
+      if (this.etSec > targetWait) {
+        this.rivalSpeedMs += (rivalTopAcc - this.rivalSpeedMs * this.rivalSpeedMs * rivalDrag) * dt;
+        this.rivalDist += this.rivalSpeedMs * dt;
+        this.rivalWheelAngle += (this.rivalSpeedMs * dt) / 0.32;
+      }
+      if (this.rivalDist >= this.raceDistM) {
+        this.rivalFinished = true;
+        this.rivalEtSec = this.etSec;
+      }
+    }
+
+    // Update smoke particles
     for (const p of this.particles) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (p.kind === 'smoke') p.size += 18 * dt;
+      p.wx += p.vx * dt;
+      p.yOffset += p.vy * dt;
+      p.r += 14 * dt;
       p.life -= dt;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
-    for (const pop of this.popups) {
-      pop.y -= 42 * dt;
-      pop.life -= dt;
+
+    audio.updateEngine(this.rpm / this.car.redlineRpm, this.throttle, this.boostBar);
+
+    if (!this.playerFinished && this.playerDist >= this.raceDistM) {
+      this.playerFinished = true;
+      this.phase = 'finished';
+      this.running = false;
+      cancelAnimationFrame(this.rafId);
+      audio.stopEngine();
+
+      const won = !this.rivalFinished || this.etSec <= this.rivalEtSec;
+      audio.playFinish(won);
+      const estRivalEt = this.rivalFinished ? this.rivalEtSec : this.etSec + (this.raceDistM - this.rivalDist) / Math.max(15, this.rivalSpeedMs);
+      const credits = (won ? 180 : 85) + this.perfectShifts * 25 + (this.mode === 'half' ? 60 : 0);
+
+      this.cb.onFinish({
+        won,
+        etSec: this.etSec,
+        rivalEtSec: estRivalEt,
+        rtSec: this.rtSec ?? 0.25,
+        zeroHundredSec: this.zeroHundredSec ?? this.etSec,
+        trapKmh: Math.round(this.trapKmh),
+        maxBar: Number(this.maxBoostSeen.toFixed(2)),
+        perfectShifts: this.perfectShifts,
+        creditsEarned: credits,
+        mode: this.mode
+      });
+      return;
     }
-    this.popups = this.popups.filter((pop) => pop.life > 0);
 
     this.emitHud();
   }
 
-  private spawnCrashSparks(x: number, y: number): void {
-    for (let i = 0; i < 28; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 100 + Math.random() * 280;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 60,
-        size: 2.5 + Math.random() * 3.5,
-        color: i % 2 === 0 ? '#fb923c' : '#fde047',
-        alpha: 1,
-        life: 0.45,
-        maxLife: 0.45,
-        kind: 'spark'
-      });
-    }
-  }
-
-  private triggerGameOver(reason: 'time' | 'crash'): void {
-    this.running = false;
-    cancelAnimationFrame(this.rafId);
-    audio.stopEngine();
-    audio.playCrash();
-
-    const finalScore = Math.floor(this.score);
-    const creditsEarned = Math.max(15, Math.floor(finalScore / 45) + this.nearMisses * 10);
-    this.cb.onGameOver({
-      score: finalScore,
-      mode: this.mode,
-      topSpeedKmh: this.topSpeedKmh,
-      nearMisses: this.nearMisses,
-      creditsEarned,
-      reason
-    });
-  }
-
-  private drawSkyAndHorizon(curveOffset: number, t: number): void {
+  private drawScene(t: number): void {
     const ctx = this.ctx;
-    const horizonY = this.height * 0.44;
+    const pxPerMeter = Math.max(18, this.width / 16);
+    const camX = this.playerDist - 4.2; // keeps player car around 26% from left
 
-    // Midnight Storm Sky (NFS Underground / Heat atmosphere)
-    const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-    sky.addColorStop(0, '#03060f');
-    sky.addColorStop(0.55, '#0b152c');
-    sky.addColorStop(0.85, '#172546');
-    sky.addColorStop(1, '#2a2238');
+    // 1. Night Industrial Sky
+    const sky = ctx.createLinearGradient(0, 0, 0, this.height * 0.62);
+    sky.addColorStop(0, '#040711');
+    sky.addColorStop(0.6, '#0b1428');
+    sky.addColorStop(1, '#18223a');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, this.width, horizonY);
+    ctx.fillRect(0, 0, this.width, this.height);
 
-    // Subtle city horizon sodium/cyan light haze
-    const haze = ctx.createLinearGradient(0, horizonY - 55, 0, horizonY);
-    haze.addColorStop(0, 'rgba(56, 189, 248, 0)');
-    haze.addColorStop(0.6, 'rgba(245, 158, 11, 0.14)');
-    haze.addColorStop(1, 'rgba(56, 189, 248, 0.22)');
-    ctx.fillStyle = haze;
-    ctx.fillRect(0, horizonY - 55, this.width, 55);
-
-    // Distant City Skyline with lit windows & aviation beacons
-    const shift = ((-curveOffset * 38) % this.width + this.width) % this.width;
-    for (const b of this.skyline) {
-      let bx = (b.xFrac * this.width + shift) % (this.width + 80) - 40;
-      const by = horizonY - b.h;
-      ctx.fillStyle = '#070b18';
-      ctx.fillRect(bx, by, b.w, b.h);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-      ctx.fillRect(bx, by, 2, b.h);
-
-      for (const win of b.windows) {
-        ctx.fillStyle = win.col;
-        ctx.globalAlpha = 0.52;
-        ctx.fillRect(bx + win.rx, by + win.ry, 3, 5);
-      }
-      ctx.globalAlpha = 1;
-
-      if (b.beacon && Math.sin(t * 3 + b.xFrac * 10) > 0.3) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(bx + b.w / 2, by - 3, 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    // Distant illuminated city tower & skyline
+    const skyH = this.height * 0.44;
+    ctx.fillStyle = '#070c18';
+    for (let i = 0; i < 16; i++) {
+      const bx = ((i * 110 - camX * 2) % (this.width + 200) + (this.width + 200)) % (this.width + 200) - 100;
+      const bh = 45 + (i % 4) * 28;
+      ctx.fillRect(bx, skyH - bh, 72, bh);
     }
 
-    // Wet Ground Base
-    ctx.fillStyle = '#060810';
-    ctx.fillRect(0, horizonY, this.width, this.height - horizonY);
-  }
+    // Stadium Floodlight Towers
+    for (let i = 0; i < 6; i++) {
+      const fx = ((i * 360 - camX * 7) % (this.width + 400) + (this.width + 400)) % (this.width + 400) - 100;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(fx, skyH - 135, 6, 135);
+      ctx.fillStyle = '#fef3c7';
+      ctx.shadowColor = '#fde68a';
+      ctx.shadowBlur = 22;
+      ctx.fillRect(fx - 14, skyH - 138, 34, 8);
+      ctx.shadowBlur = 0;
 
-  private draw(t: number): void {
-    const ctx = this.ctx;
-    ctx.save();
-    if (this.shakeTimer > 0) {
-      ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-    }
-
-    const baseIdx = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
-    const baseSeg = this.segments[baseIdx];
-    this.drawSkyAndHorizon(baseSeg.curve, t);
-
-    const camDepth = this.nitroActive ? 0.76 : 0.85;
-    const camHeight = 1050 + baseSeg.y;
-    const halfW = this.width / 2;
-    const halfH = this.height / 2;
-    const horizonY = this.height * 0.44;
-
-    let x = 0;
-    let dx = -(baseSeg.curve * ((this.position % SEG_LEN) / SEG_LEN));
-    let maxY = this.height;
-
-    const projected: {
-      seg: RoadSegment;
-      sx: number;
-      sy: number;
-      sw: number;
-      scale: number;
-    }[] = [];
-
-    for (let n = 0; n < DRAW_DIST; n++) {
-      const idx = (baseIdx + n) % TOTAL_SEGS;
-      const seg = this.segments[idx];
-      const z = n * SEG_LEN - (this.position % SEG_LEN);
-      if (z <= 25) continue;
-
-      const scale = camDepth / (z * 0.001);
-      const sy = Math.round(horizonY + ((camHeight - seg.y) * scale * halfH) / 900);
-      const sx = Math.round(halfW + ((x - this.playerX * ROAD_W) * scale * halfW) / ROAD_W);
-      const sw = Math.round((ROAD_W * scale * halfW) / ROAD_W);
-
-      x += dx;
-      dx += seg.curve * 4.5;
-
-      if (sy >= maxY || sy < horizonY) continue;
-      projected.push({ seg, sx, sy, sw, scale });
-      maxY = sy;
-    }
-
-    // Draw Rain-Slicked Highway Back-to-Front
-    for (let i = projected.length - 1; i > 0; i--) {
-      const p1 = projected[i];
-      const p2 = projected[i - 1];
-      const alt = Math.floor(p1.seg.index / 3) % 2 === 0;
-
-      // Dark wet shoulder terrain
-      ctx.fillStyle = alt ? '#080c16' : '#060912';
-      ctx.fillRect(0, p1.sy, this.width, p2.sy - p1.sy + 1);
-
-      // Concrete Jersey Barrier + Cat-eye reflectors
-      const b1 = p1.sw * 1.12;
-      const b2 = p2.sw * 1.12;
-      ctx.fillStyle = alt ? '#334155' : '#1e293b';
-      this.quad(p1.sx, p1.sy, b1, p2.sx, p2.sy, b2);
-
-      // Rain-slicked charcoal asphalt
-      ctx.fillStyle = alt ? '#161a24' : '#131720';
-      this.quad(p1.sx, p1.sy, p1.sw, p2.sx, p2.sy, p2.sw);
-
-      // Subtle wet specular sheen streaks on asphalt
-      if (p1.seg.index % 2 === 0) {
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.05)';
-        this.quad(p1.sx - p1.sw * 0.25, p1.sy, p1.sw * 0.14, p2.sx - p2.sw * 0.25, p2.sy, p2.sw * 0.14);
-        this.quad(p1.sx + p1.sw * 0.35, p1.sy, p1.sw * 0.1, p2.sx + p2.sw * 0.35, p2.sy, p2.sw * 0.1);
-      }
-
-      // Realistic highway yellow outer edge lines & white dashed lane lines
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.65)';
-      this.quad(p1.sx - p1.sw * 0.96, p1.sy, Math.max(1.5, p1.sw * 0.014), p2.sx - p2.sw * 0.96, p2.sy, Math.max(1.5, p2.sw * 0.014));
-      this.quad(p1.sx + p1.sw * 0.96, p1.sy, Math.max(1.5, p1.sw * 0.014), p2.sx + p2.sw * 0.96, p2.sy, Math.max(1.5, p2.sw * 0.014));
-
-      if (alt) {
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.6)';
-        for (const laneFrac of [-0.5, 0, 0.5]) {
-          this.quad(
-            p1.sx + p1.sw * laneFrac,
-            p1.sy,
-            Math.max(1.5, p1.sw * 0.016),
-            p2.sx + p2.sw * laneFrac,
-            p2.sy,
-            Math.max(1.5, p2.sw * 0.016)
-          );
-        }
-      }
-
-      // Highway Overhead Streetlights + Volumetric Light Glow
-      if (p1.seg.index % 12 === 0 && p1.sw > 28) {
-        const poleH = p1.sw * 0.44;
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(p1.sx - p1.sw * 1.15, p1.sy - poleH, 3, poleH);
-        ctx.fillRect(p1.sx + p1.sw * 1.15 - 3, p1.sy - poleH, 3, poleH);
-
-        ctx.fillStyle = '#fde68a';
-        ctx.shadowColor = '#f59e0b';
-        ctx.shadowBlur = 14;
-        ctx.fillRect(p1.sx - p1.sw * 1.1, p1.sy - poleH, 8, 3);
-        ctx.fillRect(p1.sx + p1.sw * 1.1 - 8, p1.sy - poleH, 8, 3);
-        ctx.shadowBlur = 0;
-
-        // Wet reflection puddle under lamp
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
-        ctx.beginPath();
-        ctx.ellipse(p1.sx - p1.sw * 0.85, p1.sy, p1.sw * 0.18, 3, 0, 0, Math.PI * 2);
-        ctx.ellipse(p1.sx + p1.sw * 0.85, p1.sy, p1.sw * 0.18, 3, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Overhead Highway Gantry / Checkpoint
-      if (p1.seg.isCheckpoint && p1.sw > 40) {
-        const archH = Math.max(24, p1.sw * 0.48);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(p1.sx - p1.sw * 1.1, p1.sy - archH, 8, archH);
-        ctx.fillRect(p1.sx + p1.sw * 1.1 - 8, p1.sy - archH, 8, archH);
-        ctx.fillStyle = '#065f46';
-        ctx.fillRect(p1.sx - p1.sw * 1.1, p1.sy - archH, p1.sw * 2.2, Math.max(12, archH * 0.25));
-        ctx.strokeStyle = '#34d399';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(p1.sx - p1.sw * 1.1, p1.sy - archH, p1.sw * 2.2, Math.max(12, archH * 0.25));
-      }
-    }
-
-    // Volumetric Headlight Cone projected onto the wet highway ahead of player
-    const carX = this.width / 2 + this.steerInput * 16;
-    const carY = this.height * 0.84 + this.suspBounce;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const beamGrad = ctx.createLinearGradient(carX, carY - 20, carX, this.height * 0.5);
-    beamGrad.addColorStop(0, 'rgba(224, 242, 254, 0.22)');
-    beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(carX - 42, carY - 12);
-    ctx.lineTo(carX + 42, carY - 12);
-    ctx.lineTo(carX + 185, this.height * 0.48);
-    ctx.lineTo(carX - 185, this.height * 0.48);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Project & Draw Realistic Traffic Vehicles (back-to-front)
-    const trackLen = TOTAL_SEGS * SEG_LEN;
-    const visibleCars: { car: TrafficCar; sx: number; sy: number; w: number; h: number }[] = [];
-    for (const tc of this.traffic) {
-      let dz = tc.z - this.position;
-      if (dz < 0) dz += trackLen;
-      if (dz < 120 || dz > DRAW_DIST * SEG_LEN) continue;
-      const segOffset = Math.floor(dz / SEG_LEN);
-      const p = projected[Math.min(segOffset, projected.length - 1)];
-      if (!p) continue;
-      const cx = p.sx + tc.lane * p.sw;
-      const cw = Math.max(14, p.sw * (tc.kind === 'truck' ? 0.27 : 0.24));
-      const ch = cw * (tc.kind === 'truck' ? 0.95 : tc.kind === 'suv' ? 0.76 : 0.6);
-      visibleCars.push({ car: tc, sx: cx, sy: p.sy, w: cw, h: ch });
-    }
-    visibleCars.sort((a, b) => a.sy - b.sy);
-
-    for (const vc of visibleCars) {
-      this.drawTrafficVehicle(vc.sx, vc.sy, vc.w, vc.h, vc.car.color, vc.car.kind);
-    }
-
-    // Player Realistic Metallic Supercar
-    this.drawPlayerSupercar(t, carX, carY);
-
-    // Tire Smoke & Sparks
-    for (const p of this.particles) {
-      ctx.globalAlpha = Math.max(0, (p.life / p.maxLife) * p.alpha);
-      ctx.fillStyle = p.color;
+      // Soft light cone
+      const lg = ctx.createLinearGradient(fx, skyH - 130, fx, skyH + 140);
+      lg.addColorStop(0, 'rgba(254, 243, 199, 0.14)');
+      lg.addColorStop(1, 'rgba(254, 243, 199, 0)');
+      ctx.fillStyle = lg;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.moveTo(fx - 12, skyH - 130);
+      ctx.lineTo(fx + 18, skyH - 130);
+      ctx.lineTo(fx + 95, skyH + 130);
+      ctx.lineTo(fx - 95, skyH + 130);
+      ctx.closePath();
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
 
-    // High-speed Rain Streaks
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
-    ctx.lineWidth = 1.2;
-    for (const r of this.raindrops) {
-      const rx = r.x * this.width;
-      const ry = r.y * this.height;
-      ctx.beginPath();
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 4, ry + r.len);
-      ctx.stroke();
+    // Industrial Garage ("DYNO & TURBO") & Shipping Containers near start
+    const garageScreenX = (6 - camX) * pxPerMeter;
+    if (garageScreenX > -380 && garageScreenX < this.width + 200) {
+      // Warehouse building
+      ctx.fillStyle = '#141a29';
+      ctx.fillRect(garageScreenX, skyH - 110, 260, 110);
+      // Warm orange open bay
+      const bayG = ctx.createLinearGradient(garageScreenX, skyH - 72, garageScreenX, skyH);
+      bayG.addColorStop(0, '#f97316');
+      bayG.addColorStop(1, '#7c2d12');
+      ctx.fillStyle = bayG;
+      ctx.fillRect(garageScreenX + 24, skyH - 72, 115, 72);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '900 12px sans-serif';
+      ctx.fillText('DYNO & TURBO GARAGE', garageScreenX + 26, skyH - 86);
     }
 
-    // Cinematic NFS Motion Blur / Radial Speed Streaks at high speed or Nitro
-    const speedRatio = this.speed / this.maxSpeed;
-    if (speedRatio > 0.85 || this.nitroActive) {
-      ctx.strokeStyle = this.nitroActive ? 'rgba(56, 189, 248, 0.34)' : 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = this.nitroActive ? 2.2 : 1.3;
-      const streakCount = this.nitroActive ? 18 : 10;
-      for (let i = 0; i < streakCount; i++) {
-        const a = (i / streakCount) * Math.PI * 2 + t * 5;
+    // Shipping container at 65m
+    const contX = (65 - camX) * pxPerMeter;
+    if (contX > -240 && contX < this.width + 100) {
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(contX, skyH - 58, 170, 58);
+      ctx.strokeStyle = '#172554';
+      ctx.lineWidth = 3;
+      for (let rx = 12; rx < 165; rx += 16) {
         ctx.beginPath();
-        ctx.moveTo(halfW + Math.cos(a) * (this.width * 0.34), halfH + Math.sin(a) * (this.height * 0.34));
-        ctx.lineTo(halfW + Math.cos(a) * (this.width * 0.68), halfH + Math.sin(a) * (this.height * 0.68));
+        ctx.moveTo(contX + rx, skyH - 56);
+        ctx.lineTo(contX + rx, skyH - 2);
         ctx.stroke();
       }
     }
 
-    // Popups
-    ctx.font = '900 18px sans-serif';
-    ctx.textAlign = 'center';
-    for (const pop of this.popups) {
-      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-      ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, pop.x, pop.y);
+    // Chain-link barrier & spectators near start
+    const barrierY = skyH;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, barrierY - 18, this.width, 18);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (const sp of this.spectators) {
+      const sx = (sp.xM - camX) * pxPerMeter;
+      if (sx < -20 || sx > this.width + 20) continue;
+      ctx.fillStyle = sp.col;
+      ctx.fillRect(sx - 5, barrierY - sp.h - 10, 10, sp.h);
+      ctx.fillStyle = '#fde2c4';
+      ctx.beginPath();
+      ctx.arc(sx, barrierY - sp.h - 14, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Two-Lane Drag Strip Asphalt
+    const roadTop = skyH;
+    const roadH = this.height * 0.34;
+    const roadG = ctx.createLinearGradient(0, roadTop, 0, roadTop + roadH);
+    roadG.addColorStop(0, '#171b26');
+    roadG.addColorStop(0.5, '#1f2433');
+    roadG.addColorStop(1, '#12151f');
+    ctx.fillStyle = roadG;
+    ctx.fillRect(0, roadTop, this.width, roadH);
+
+    // Lane divider dashes scrolling at track speed
+    const laneMidY = roadTop + roadH * 0.48;
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+    const dashPeriod = 12; // meters
+    const firstDash = Math.floor(camX / dashPeriod) * dashPeriod;
+    for (let xm = firstDash; xm < camX + 24; xm += dashPeriod) {
+      const sx = (xm - camX) * pxPerMeter;
+      ctx.fillRect(sx, laneMidY - 2, 4.5 * pxPerMeter, 4);
+    }
+
+    // Distance Marker Signs (Start, 60', 330', 1/8, 1000', FINISH)
+    const markers = [
+      { m: 0, lbl: 'START' },
+      { m: 18.3, lbl: "60'" },
+      { m: 100.6, lbl: "330'" },
+      { m: 201.2, lbl: '1/8' },
+      { m: 304.8, lbl: "1000'" },
+      { m: this.raceDistM, lbl: 'FINISH' }
+    ];
+    for (const mk of markers) {
+      const mx = (mk.m - camX) * pxPerMeter;
+      if (mx < -60 || mx > this.width + 60) continue;
+      ctx.fillStyle = mk.lbl === 'FINISH' ? '#ffd166' : 'rgba(255,255,255,0.22)';
+      ctx.fillRect(mx - 2, roadTop, 4, roadH);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(mx - 24, roadTop - 22, 48, 18);
+      ctx.fillStyle = mk.lbl === 'FINISH' ? '#ffd166' : '#e2e8f0';
+      ctx.font = '800 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(mk.lbl, mx, roadTop - 9);
+    }
+
+    // Christmas Tree at Start Line (0m)
+    const treeX = (1.8 - camX) * pxPerMeter;
+    if (treeX > -80 && treeX < this.width + 80) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(treeX - 8, laneMidY - 78, 16, 76);
+      const colors = ['#f59e0b', '#f59e0b', '#f59e0b', '#22c55e'];
+      for (let i = 0; i < 4; i++) {
+        const lit = (i < 3 && this.treeStep >= i + 1 && this.treeStep < 4) || (i === 3 && this.treeStep === 4);
+        ctx.fillStyle = lit ? colors[i] : '#1e293b';
+        if (lit) {
+          ctx.shadowColor = colors[i];
+          ctx.shadowBlur = 14;
+        }
+        ctx.beginPath();
+        ctx.arc(treeX, laneMidY - 66 + i * 16, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // 3. Draw Rival Car (Upper Lane) & Player Car (Foreground Lane)
+    const rivalX = (this.rivalDist - camX) * pxPerMeter;
+    const rivalY = roadTop + roadH * 0.38;
+    if (rivalX > -280 && rivalX < this.width + 260) {
+      this.drawSideCar(rivalX, rivalY, 0.84, this.rivalCar, this.rivalWheelAngle, 0, false, false);
+    }
+
+    const playerX = (this.playerDist - camX) * pxPerMeter;
+    const playerY = roadTop + roadH * 0.78;
+    this.drawSideCar(
+      playerX,
+      playerY,
+      1.0,
+      this.car,
+      this.wheelAngle,
+      this.squatPitch,
+      this.backfireTimer > 0,
+      this.braking
+    );
+
+    // 4. Tire & Exhaust Smoke Particles
+    for (const p of this.particles) {
+      const sx = (p.wx - camX) * pxPerMeter;
+      const sy = playerY + p.yOffset;
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.r, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // Edge Cinematic Vignette
-    const vig = ctx.createRadialGradient(halfW, halfH, this.width * 0.28, halfW, halfH, Math.max(this.width, this.height) * 0.72);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.45)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    ctx.restore();
+    // 5. Lower Dashboard Background Floor
+    const dashTop = roadTop + roadH;
+    ctx.fillStyle = '#070a13';
+    ctx.fillRect(0, dashTop, this.width, this.height - dashTop);
+    void t;
   }
 
-  private quad(x1: number, y1: number, w1: number, x2: number, y2: number, w2: number): void {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    ctx.moveTo(x1 - w1, y1);
-    ctx.lineTo(x1 + w1, y1);
-    ctx.lineTo(x2 + w2, y2);
-    ctx.lineTo(x2 - w2, y2);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  private drawTrafficVehicle(
+  private drawSideCar(
     cx: number,
-    by: number,
-    w: number,
-    h: number,
-    color: string,
-    kind: TrafficCar['kind']
+    groundY: number,
+    scale: number,
+    car: DragCarDef,
+    wheelAng: number,
+    pitch: number,
+    backfire: boolean,
+    braking: boolean
   ): void {
     const ctx = this.ctx;
+    const len = Math.min(230, this.width * 0.42) * scale;
+    const h = len * 0.31;
+
     ctx.save();
+    ctx.translate(cx, groundY);
 
-    // Ground shadow + wet red taillight reflection
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    // Ground ambient shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
     ctx.beginPath();
-    ctx.ellipse(cx, by + 2, w * 0.56, Math.max(3, h * 0.12), 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 2, len * 0.52, 8 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+    // Forward Volumetric Headlight Beam
+    const beamG = ctx.createLinearGradient(len * 0.46, -h * 0.4, len * 1.45, -h * 0.1);
+    beamG.addColorStop(0, 'rgba(224, 242, 254, 0.32)');
+    beamG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = beamG;
     ctx.beginPath();
-    ctx.ellipse(cx, by + 6, w * 0.45, Math.max(3, h * 0.15), 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tires
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(cx - w * 0.5, by - h * 0.22, w * 0.2, h * 0.24);
-    ctx.fillRect(cx + w * 0.3, by - h * 0.22, w * 0.2, h * 0.24);
-
-    if (kind === 'truck') {
-      // Metallic Cargo Box
-      const boxG = ctx.createLinearGradient(cx - w * 0.48, by - h, cx + w * 0.48, by);
-      boxG.addColorStop(0, '#94a3b8');
-      boxG.addColorStop(0.5, '#cbd5e1');
-      boxG.addColorStop(1, '#475569');
-      ctx.fillStyle = boxG;
-      ctx.beginPath();
-      ctx.roundRect(cx - w * 0.48, by - h, w * 0.96, h * 0.82, 4);
-      ctx.fill();
-
-      // Rear bumper & dual taillights
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(cx - w * 0.48, by - h * 0.24, w * 0.96, h * 0.14);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(cx - w * 0.44, by - h * 0.22, w * 0.16, h * 0.08);
-      ctx.fillRect(cx + w * 0.28, by - h * 0.22, w * 0.16, h * 0.08);
-      ctx.restore();
-      return;
-    }
-
-    // Metallic Lower Body
-    const bodyG = ctx.createLinearGradient(cx, by - h * 0.72, cx, by - h * 0.14);
-    bodyG.addColorStop(0, color);
-    bodyG.addColorStop(1, '#0f172a');
-    ctx.fillStyle = bodyG;
-    ctx.beginPath();
-    ctx.roundRect(cx - w * 0.5, by - h * 0.68, w, h * 0.54, 5);
-    ctx.fill();
-
-    // Tinted Cabin & Rear Windshield
-    ctx.fillStyle = '#0b1220';
-    ctx.beginPath();
-    ctx.moveTo(cx - w * 0.4, by - h * 0.66);
-    ctx.lineTo(cx - w * 0.28, by - h);
-    ctx.lineTo(cx + w * 0.28, by - h);
-    ctx.lineTo(cx + w * 0.4, by - h * 0.66);
+    ctx.moveTo(len * 0.46, -h * 0.44);
+    ctx.lineTo(len * 1.45, -h * 0.72);
+    ctx.lineTo(len * 1.45, 6);
+    ctx.lineTo(len * 0.46, -h * 0.2);
     ctx.closePath();
     ctx.fill();
 
-    // Rear bumper & license plate
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(cx - w * 0.46, by - h * 0.28, w * 0.92, h * 0.14);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(cx - w * 0.1, by - h * 0.34, w * 0.2, h * 0.08);
+    ctx.save();
+    ctx.rotate(pitch);
 
-    // Glowing LED Taillights
-    ctx.fillStyle = '#ff003c';
+    // Sculpted Metallic Car Profile
+    const paint = ctx.createLinearGradient(0, -h * 1.1, 0, -h * 0.14);
+    paint.addColorStop(0, car.bodyColor);
+    paint.addColorStop(0.55, car.bodyColor);
+    paint.addColorStop(1, '#090d16');
+    ctx.fillStyle = paint;
+
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.48, -h * 0.22); // rear bumper bottom
+    ctx.lineTo(-len * 0.49, -h * 0.62); // rear trunk edge
+    if (car.bodyStyle === 'wagon') {
+      ctx.lineTo(-len * 0.43, -h * 1.04); // wagon D-pillar
+      ctx.lineTo(len * 0.08, -h * 1.05);  // long wagon roof
+    } else if (car.bodyStyle === 'hatch') {
+      ctx.lineTo(-len * 0.41, -h * 1.02);
+      ctx.lineTo(len * 0.06, -h * 1.04);
+    } else {
+      ctx.lineTo(-len * 0.34, -h * 0.68); // trunk deck
+      ctx.lineTo(-len * 0.18, -h * 1.04); // fastback C-pillar
+      ctx.lineTo(len * 0.1, -h * 1.04);   // roof
+    }
+    ctx.lineTo(len * 0.26, -h * 0.68);    // windshield base
+    ctx.lineTo(len * 0.48, -h * 0.56);    // hood nose
+    ctx.lineTo(len * 0.49, -h * 0.22);    // front splitter
+    ctx.closePath();
+    ctx.fill();
+
+    // Glossy side highlight line
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.44, -h * 0.58);
+    ctx.lineTo(len * 0.44, -h * 0.52);
+    ctx.stroke();
+
+    // Side Windows (Dark tinted glass)
+    ctx.fillStyle = '#090e1a';
+    ctx.beginPath();
+    if (car.bodyStyle === 'wagon') {
+      ctx.moveTo(-len * 0.39, -h * 0.66);
+      ctx.lineTo(-len * 0.37, -h * 0.96);
+      ctx.lineTo(len * 0.06, -h * 0.97);
+      ctx.lineTo(len * 0.22, -h * 0.66);
+    } else {
+      ctx.moveTo(-len * 0.26, -h * 0.66);
+      ctx.lineTo(-len * 0.15, -h * 0.96);
+      ctx.lineTo(len * 0.08, -h * 0.96);
+      ctx.lineTo(len * 0.22, -h * 0.66);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // GT Rear Wing on Coupe
+    if (car.bodyStyle === 'coupe') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-len * 0.47, -h * 0.86, len * 0.12, 5 * scale);
+      ctx.fillRect(-len * 0.43, -h * 0.84, 3, h * 0.2);
+    }
+
+    // Taillight & Headlight LEDs
+    ctx.fillStyle = braking ? '#ffffff' : '#ff003c';
     ctx.shadowColor = '#ef4444';
-    ctx.shadowBlur = 8;
-    ctx.fillRect(cx - w * 0.45, by - h * 0.52, w * 0.24, h * 0.12);
-    ctx.fillRect(cx + w * 0.21, by - h * 0.52, w * 0.24, h * 0.12);
-    ctx.restore();
-  }
+    ctx.shadowBlur = 10;
+    ctx.fillRect(-len * 0.49, -h * 0.56, len * 0.06, h * 0.14);
+    ctx.shadowBlur = 0;
 
-  private drawPlayerSupercar(t: number, px: number, py: number): void {
-    const ctx = this.ctx;
-    if (this.invulnTimer > 0 && Math.floor(t * 16) % 2 === 0) return;
+    ctx.fillStyle = '#e0f2fe';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 10;
+    ctx.fillRect(len * 0.43, -h * 0.48, len * 0.06, h * 0.11);
+    ctx.shadowBlur = 0;
 
-    const w = Math.min(138, this.width * 0.26);
-    const h = w * 0.56;
-
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(this.steerAngle * 0.28);
-
-    // Deep Ambient Occlusion Shadow + Wet Road Taillight Reflection
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-    ctx.beginPath();
-    ctx.ellipse(0, 8, w * 0.58, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = this.nitroActive ? 'rgba(56, 189, 248, 0.38)' : 'rgba(239, 35, 60, 0.26)';
-    ctx.beginPath();
-    ctx.ellipse(0, 14, w * 0.52, 16, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Wide Rear Tires with tread shadow
-    ctx.fillStyle = '#07090f';
-    ctx.beginPath();
-    ctx.roundRect(-w * 0.53, -h * 0.24, w * 0.22, h * 0.28, 4);
-    ctx.roundRect(w * 0.31, -h * 0.24, w * 0.22, h * 0.28, 4);
-    ctx.fill();
-
-    // Sculpted Widebody Rear Fenders & Chassis (Metallic Gradient)
-    const paintGrad = ctx.createLinearGradient(0, -h * 0.78, 0, -h * 0.12);
-    paintGrad.addColorStop(0, this.car.accentColor);
-    paintGrad.addColorStop(0.18, this.car.bodyColor);
-    paintGrad.addColorStop(0.78, this.car.bodyColor);
-    paintGrad.addColorStop(1, '#090d16');
-    ctx.fillStyle = paintGrad;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.52, -h * 0.22);
-    ctx.lineTo(-w * 0.5, -h * 0.62);
-    ctx.quadraticCurveTo(-w * 0.38, -h * 0.76, -w * 0.24, -h * 0.76);
-    ctx.lineTo(w * 0.24, -h * 0.76);
-    ctx.quadraticCurveTo(w * 0.38, -h * 0.76, w * 0.5, -h * 0.62);
-    ctx.lineTo(w * 0.52, -h * 0.22);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sloped Fastback Roof & Tinted Rear Glass with Sky Specular Reflection
-    ctx.fillStyle = '#070b14';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.36, -h * 0.72);
-    ctx.lineTo(-w * 0.24, -h * 1.04);
-    ctx.lineTo(w * 0.24, -h * 1.04);
-    ctx.lineTo(w * 0.36, -h * 0.72);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.24, -h * 0.76);
-    ctx.lineTo(-w * 0.16, -h * 0.98);
-    ctx.lineTo(-w * 0.02, -h * 0.98);
-    ctx.lineTo(-w * 0.08, -h * 0.76);
-    ctx.closePath();
-    ctx.fill();
-
-    // Carbon-Fiber GT Rear Wing
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(-w * 0.32, -h * 0.88, 5, h * 0.14);
-    ctx.fillRect(w * 0.32 - 5, -h * 0.88, 5, h * 0.14);
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(-w * 0.49, -h * 0.92, w * 0.98, 7, 3);
-    ctx.fill();
-    ctx.fillStyle = this.car.accentColor;
-    ctx.fillRect(-w * 0.47, -h * 0.92, w * 0.94, 2);
-
-    // Carbon Rear Diffuser & License Plate
-    ctx.fillStyle = '#090d16';
-    ctx.beginPath();
-    ctx.roundRect(-w * 0.44, -h * 0.34, w * 0.88, h * 0.22, 4);
-    ctx.fill();
-
-    // Quad Chrome Exhaust Pipes
-    ctx.fillStyle = '#94a3b8';
-    for (const ex of [-w * 0.34, -w * 0.25, w * 0.25, w * 0.34]) {
+    // Backfire flame on shift
+    if (backfire) {
+      ctx.fillStyle = '#fb923c';
+      ctx.shadowColor = '#f97316';
+      ctx.shadowBlur = 14;
       ctx.beginPath();
-      ctx.arc(ex, -h * 0.22, 4, 0, Math.PI * 2);
+      ctx.moveTo(-len * 0.49, -h * 0.26);
+      ctx.lineTo(-len * 0.63, -h * 0.3);
+      ctx.lineTo(-len * 0.49, -h * 0.18);
+      ctx.closePath();
       ctx.fill();
+      ctx.shadowBlur = 0;
     }
 
-    // Aggressive NFS Full-Width LED Tailblade
-    ctx.fillStyle = this.braking ? '#ffffff' : '#ff003c';
-    ctx.shadowColor = '#ff003c';
-    ctx.shadowBlur = this.braking ? 22 : 12;
-    ctx.fillRect(-w * 0.44, -h * 0.56, w * 0.28, 6);
-    ctx.fillRect(w * 0.16, -h * 0.56, w * 0.28, 6);
-    ctx.fillRect(-w * 0.16, -h * 0.54, w * 0.32, 3);
+    ctx.restore();
 
-    // Backfire Pops & Nitro Plasma Afterburners
-    if (this.nitroActive || this.backfireTimer > 0) {
-      const isNitro = this.nitroActive;
-      ctx.shadowColor = isNitro ? '#38bdf8' : '#fb923c';
-      ctx.shadowBlur = 18;
-      const flameH = (isNitro ? 20 : 12) + Math.sin(t * 50) * 6;
-      for (const ex of [-w * 0.3, w * 0.3]) {
-        ctx.fillStyle = isNitro ? '#38bdf8' : '#fb923c';
-        ctx.beginPath();
-        ctx.moveTo(ex - 6, -h * 0.18);
-        ctx.lineTo(ex + 6, -h * 0.18);
-        ctx.lineTo(ex, flameH);
-        ctx.closePath();
-        ctx.fill();
+    // Spinning Alloy Wheels (Rear & Front)
+    const wheelR = h * 0.34;
+    for (const wx of [-len * 0.3, len * 0.31]) {
+      const wy = -wheelR + 2;
+      ctx.fillStyle = '#05070c';
+      ctx.beginPath();
+      ctx.arc(wx, wy, wheelR + 2, 0, Math.PI * 2);
+      ctx.fill();
 
-        ctx.fillStyle = '#ffffff';
+      // Tire & Rim
+      ctx.fillStyle = '#0b0f19';
+      ctx.beginPath();
+      ctx.arc(wx, wy, wheelR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = car.rimColor;
+      ctx.lineWidth = 2.2 * scale;
+      ctx.beginPath();
+      ctx.arc(wx, wy, wheelR * 0.66, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating spokes
+      for (let s = 0; s < 5; s++) {
+        const a = wheelAng + (s * Math.PI * 2) / 5;
         ctx.beginPath();
-        ctx.moveTo(ex - 3, -h * 0.18);
-        ctx.lineTo(ex + 3, -h * 0.18);
-        ctx.lineTo(ex, flameH * 0.55);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + Math.cos(a) * wheelR * 0.65, wy + Math.sin(a) * wheelR * 0.65);
+        ctx.stroke();
       }
+
+      // Red Brake Caliper
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(wx - wheelR * 0.3, wy - 2, 4 * scale, 5 * scale);
     }
 
     ctx.restore();

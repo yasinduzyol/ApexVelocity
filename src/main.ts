@@ -1,473 +1,613 @@
 import './style.css';
+import {
+  getInfoHtml,
+  getRankName,
+  InfoTab,
+  RaceMode,
+  TRANSLATIONS
+} from './i18n';
+import {
+  loadSave,
+  persistSave,
+  SaveData,
+  SEASON_TIERS,
+  SUPERCARS,
+  TUNING_DEFS
+} from './storage';
 import { audio } from './audio';
-import { ApexRaceGame, RaceRunStats } from './game';
-import { getInfoHtml, InfoTab, RaceMode, TRANSLATIONS } from './i18n';
+import { ApexDragGame, DragHudState, DragRunStats } from './game';
+import { downloadShareCard, generateShareCard, shareOrCopyChallenge } from './shareCard';
 import { monetization } from './services/monetization';
-import { downloadCard, renderShareCard, shareChallenge } from './shareCard';
-import { loadSave, persistSave, SEASON_TIERS, SUPERCARS, TUNING_DEFS } from './storage';
 
-const save = loadSave();
-audio.muted = save.muted;
-void monetization.init(save.vipAdFree);
+const $ = <T extends Element = HTMLElement>(id: string): T =>
+  document.getElementById(id) as unknown as T;
 
-const canvas = document.getElementById('gameCanvas') as HTMLCanvasElement;
-const hud = document.getElementById('hud')!;
-const hudScore = document.getElementById('hudScore')!;
-const hudSpeed = document.getElementById('hudSpeed')!;
-const hudSpeedLbl = document.getElementById('hudSpeedLbl')!;
-const hudGear = document.getElementById('hudGear')!;
-const rpmBar = document.getElementById('rpmBar')!;
-const hudTimeWrap = document.getElementById('hudTimeWrap')!;
-const hudTime = document.getElementById('hudTime')!;
-const hudShield = document.getElementById('hudShield')!;
-const nitroBar = document.getElementById('nitroBar')!;
-const nitroPct = document.getElementById('nitroPct')!;
-const toastBanner = document.getElementById('toastBanner')!;
+const canvas = $<HTMLCanvasElement>('gameCanvas');
+const hud = $<HTMLElement>('hud');
+const menuOverlay = $<HTMLElement>('menuOverlay');
+const pauseOverlay = $<HTMLElement>('pauseOverlay');
+const finishOverlay = $<HTMLElement>('finishOverlay');
+const garageModal = $<HTMLElement>('garageModal');
+const seasonModal = $<HTMLElement>('seasonModal');
+const leadersModal = $<HTMLElement>('leadersModal');
+const infoModal = $<HTMLElement>('infoModal');
+const toastBanner = $<HTMLElement>('toastBanner');
 
-const btnSteerLeft = document.getElementById('btnSteerLeft')!;
-const btnSteerRight = document.getElementById('btnSteerRight')!;
-const btnBrake = document.getElementById('btnBrake')!;
-const btnNitro = document.getElementById('btnNitro')!;
+const hudCarName = $<HTMLElement>('hudCarName');
+const hudModeBadge = $<HTMLElement>('hudModeBadge');
+const hudFinishLabel = $<HTMLElement>('hudFinishLabel');
+const hudPlayerDot = $<HTMLElement>('hudPlayerDot');
+const hudRivalDot = $<HTMLElement>('hudRivalDot');
+const hudEt = $<HTMLElement>('hudEt');
+const hudRt = $<HTMLElement>('hudRt');
+const hudZeroHundred = $<HTMLElement>('hudZeroHundred');
+const hudGear = $<HTMLElement>('hudGear');
+const hudSpeed = $<HTMLElement>('hudSpeed');
+const hudBoost = $<HTMLElement>('hudBoost');
+const boostBarFill = $<HTMLElement>('boostBarFill');
+const tachoNeedle = $<SVGGElement>('tachoNeedle');
+const shiftLedEls = Array.from(document.querySelectorAll<HTMLElement>('#shiftLeds .led'));
 
-const menuOverlay = document.getElementById('menuOverlay')!;
-const garageOverlay = document.getElementById('garageOverlay')!;
-const garageList = document.getElementById('garageList')!;
-const garageCredits = document.getElementById('garageCredits')!;
-const tabCars = document.getElementById('tabCars')!;
-const tabTuning = document.getElementById('tabTuning')!;
-const btnCloseGarage = document.getElementById('btnCloseGarage')!;
+const inputDriverName = $<HTMLInputElement>('inputDriverName');
+const challengeBanner = $<HTMLElement>('challengeBanner');
 
-const seasonOverlay = document.getElementById('seasonOverlay')!;
-const seasonList = document.getElementById('seasonList')!;
-const seasonXpBadge = document.getElementById('seasonXpBadge')!;
-const btnCloseSeason = document.getElementById('btnCloseSeason')!;
-
-const leaderboardOverlay = document.getElementById('leaderboardOverlay')!;
-const leaderboardList = document.getElementById('leaderboardList')!;
-const btnCloseLeaderboard = document.getElementById('btnCloseLeaderboard')!;
-
-const infoOverlay = document.getElementById('infoOverlay')!;
-const infoModalTitle = document.getElementById('infoModalTitle')!;
-const infoModalBody = document.getElementById('infoModalBody')!;
-const btnCloseInfo = document.getElementById('btnCloseInfo')!;
-const infoTabs = document.querySelectorAll<HTMLButtonElement>('#infoOverlay .info-tab');
-
-const pauseOverlay = document.getElementById('pauseOverlay')!;
-const gameOverOverlay = document.getElementById('gameOverOverlay')!;
-
-const challengeBanner = document.getElementById('challengeBanner')!;
-const menuBest = document.getElementById('menuBest')!;
-const menuTopSpeed = document.getElementById('menuTopSpeed')!;
-const menuCredits = document.getElementById('menuCredits')!;
-const driverNameInput = document.getElementById('driverNameInput') as HTMLInputElement;
-
-const btnPlayCircuit = document.getElementById('btnPlayCircuit')!;
-const btnPlayBlitz = document.getElementById('btnPlayBlitz')!;
-const btnGarage = document.getElementById('btnGarage')!;
-const btnSeason = document.getElementById('btnSeason')!;
-const btnLeaderboard = document.getElementById('btnLeaderboard')!;
-const btnHowTo = document.getElementById('btnHowTo')!;
-const btnPrivacy = document.getElementById('btnPrivacy')!;
-const btnLegal = document.getElementById('btnLegal')!;
-const btnLang = document.getElementById('btnLang')!;
-const btnMute = document.getElementById('btnMute')!;
-const btnMenuMute = document.getElementById('btnMenuMute')!;
-const btnPause = document.getElementById('btnPause')!;
-const btnResume = document.getElementById('btnResume')!;
-const btnQuit = document.getElementById('btnQuit')!;
-
-const goNewRecord = document.getElementById('goNewRecord')!;
-const goTitle = document.getElementById('goTitle')!;
-const goScore = document.getElementById('goScore')!;
-const goSpeed = document.getElementById('goSpeed')!;
-const goNearMiss = document.getElementById('goNearMiss')!;
-const goCredits = document.getElementById('goCredits')!;
-const shareCardCanvas = document.getElementById('shareCardCanvas') as HTMLCanvasElement;
-const btnShareChallenge = document.getElementById('btnShareChallenge')!;
-const btnDownloadCard = document.getElementById('btnDownloadCard')!;
-const btnRetry = document.getElementById('btnRetry')!;
-const btnGoMenu = document.getElementById('btnGoMenu')!;
-
-let toastTimer: number | undefined;
-let lastRunStats: RaceRunStats | null = null;
-let lastMode: RaceMode = 'circuit';
-let garageTab: 'cars' | 'tuning' = 'cars';
+let save: SaveData = loadSave();
+let currentMode: RaceMode = 'quarter';
+let lastRunStats: DragRunStats | null = null;
+let paused = false;
+let toastTimer: number | null = null;
 
 function showToast(msg: string): void {
   toastBanner.textContent = msg;
   toastBanner.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastBanner.classList.add('hidden'), 2400);
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastBanner.classList.add('hidden');
+  }, 1600);
 }
 
-const game = new ApexRaceGame(canvas, {
-  onHud: (s) => {
-    const t = TRANSLATIONS[save.lang];
-    const loc = save.lang === 'tr' ? 'tr-TR' : 'en-US';
-    hudScore.textContent = s.score.toLocaleString(loc);
-    hudSpeed.textContent = String(s.speedKmh);
-    hudSpeedLbl.textContent = t.speedUnit;
-    hudGear.textContent = `G${s.gear}`;
-    rpmBar.style.width = `${s.rpmPct}%`;
-    hudShield.textContent = '🛡️'.repeat(Math.max(0, s.shield));
-    nitroBar.style.width = `${s.nitroPct}%`;
-    nitroPct.textContent = `${s.nitroPct}%`;
-    if (s.mode === 'circuit') {
-      hudTimeWrap.classList.remove('hidden');
-      hudTime.textContent = `${s.timeLeft}s`;
-    } else {
-      hudTimeWrap.classList.add('hidden');
+function getCarDef(id: string) {
+  return SUPERCARS.find((c) => c.id === id) || SUPERCARS[0];
+}
+
+function getTunedSpecs(carId: string) {
+  const car = getCarDef(carId);
+  const hp = Math.round(car.baseHp * (1 + save.tuning.ecu * 0.12) + save.tuning.turbo * 35);
+  const torque = Math.round(car.baseTorqueNm * (1 + save.tuning.ecu * 0.12));
+  const boost = +(car.maxBoostBar + save.tuning.turbo * 0.25).toFixed(2);
+  return { car, hp, torque, boost };
+}
+
+function syncTranslations(): void {
+  const t = TRANSLATIONS[save.lang];
+  document.documentElement.lang = save.lang;
+
+  $<HTMLElement>('lblStudioTag').textContent = t.studioTag;
+  $<HTMLElement>('lblSubtitle').textContent = t.subtitle;
+  $<HTMLElement>('btnPlayQuarter').textContent = `🚦 ${t.playQuarter}`;
+  $<HTMLElement>('btnPlayHalf').textContent = `🔥 ${t.playHalf}`;
+  $<HTMLElement>('btnGarage').textContent = `🔧 ${t.garage}`;
+  $<HTMLElement>('btnSeason').textContent = `🎖 ${t.seasonPass}`;
+  $<HTMLElement>('btnLeaders').textContent = `🏆 ${t.leaders}`;
+  $<HTMLElement>('btnHowTo').textContent = t.howToPlay;
+  $<HTMLElement>('btnPrivacy').textContent = t.privacy;
+  $<HTMLElement>('btnLegal').textContent = t.legal;
+
+  $<HTMLElement>('lblBestEtTitle').textContent = t.bestEt;
+  $<HTMLElement>('lblBestZeroTitle').textContent = t.bestZeroHundred;
+  $<HTMLElement>('lblCreditsTitle').textContent = t.credits;
+  $<HTMLElement>('lblGearUp').textContent = t.gearUp;
+  $<HTMLElement>('lblGearDown').textContent = t.gearDown;
+  $<HTMLElement>('lblBrake').textContent = t.brake;
+  $<HTMLElement>('lblThrottle').textContent = t.throttle;
+
+  $<HTMLElement>('lblGarageTitle').textContent = t.garageTitle;
+  $<HTMLElement>('lblSeasonTitle').textContent = t.seasonTitle;
+  $<HTMLElement>('lblLeadersTitle').textContent = t.leadersTitle;
+  $<HTMLElement>('lblPaused').textContent = t.paused;
+  $<HTMLElement>('btnResume').textContent = `▶ ${t.resume}`;
+  $<HTMLElement>('btnPauseMenu').textContent = `🏠 ${t.mainMenu}`;
+  $<HTMLElement>('btnPlayAgain').textContent = `⚡ ${t.playAgain}`;
+  $<HTMLElement>('btnShareChallenge').textContent = `🔗 ${t.challengeFriends}`;
+  $<HTMLElement>('btnDownloadCard').textContent = `🖼 ${t.saveCard}`;
+  $<HTMLElement>('btnFinishMenu').textContent = `🏠 ${t.mainMenu}`;
+
+  $<HTMLElement>('btnPauseRestart').textContent =
+    save.lang === 'tr' ? '↻ Yeniden Başlat' : '↻ Restart';
+
+  inputDriverName.placeholder = t.playerPlaceholder;
+  inputDriverName.value = save.driverName;
+
+  const muteIcon = save.muted ? '🔇' : '🔊';
+  $<HTMLElement>('btnMute').textContent = muteIcon;
+  $<HTMLElement>('btnMenuMute').textContent = muteIcon;
+  $<HTMLElement>('btnLang').textContent = save.lang === 'tr' ? 'TR 🇹🇷' : 'EN 🇬🇧';
+
+  refreshMenuStats();
+}
+
+function refreshMenuStats(): void {
+  $<HTMLElement>('valBestEt').textContent =
+    save.bestEtSec > 0 ? `${save.bestEtSec.toFixed(3)} s` : '—';
+  $<HTMLElement>('valBestZeroHundred').textContent =
+    save.bestZeroHundred > 0 ? `${save.bestZeroHundred.toFixed(2)} s` : '—';
+  $<HTMLElement>('valCredits').textContent = `${save.credits} CR`;
+  $<HTMLElement>('lblDriverRank').textContent = getRankName(save.bestEtSec, save.lang);
+}
+
+function updateHud(state: DragHudState): void {
+  hudPlayerDot.style.left = `${Math.min(100, Math.max(0, state.progressPct)).toFixed(2)}%`;
+  hudRivalDot.style.left = `${Math.min(100, Math.max(0, state.rivalProgressPct)).toFixed(2)}%`;
+
+  hudEt.textContent = `${state.etSec.toFixed(3)}s`;
+  hudRt.textContent = state.rtSec !== null ? `${state.rtSec.toFixed(3)}s` : '—';
+  hudZeroHundred.textContent =
+    state.zeroHundredSec !== null ? `${state.zeroHundredSec.toFixed(2)}s` : '—';
+
+  hudGear.textContent = String(state.gear);
+  hudSpeed.textContent = String(Math.round(state.speedKmh));
+  hudBoost.textContent = `+${state.boostBar.toFixed(2)} BAR`;
+
+  const boostRatio = Math.max(0, Math.min(1, state.boostBar / Math.max(0.5, state.maxBoostBar)));
+  boostBarFill.style.height = `${(boostRatio * 100).toFixed(1)}%`;
+
+  // Analog tachometer needle: maps 800..8000 RPM across -125 deg .. +125 deg
+  const clampedRpm = Math.max(800, Math.min(8200, state.rpm));
+  const needleFrac = (clampedRpm - 800) / (8000 - 800);
+  const angle = -125 + needleFrac * 250;
+  tachoNeedle.setAttribute('transform', `rotate(${angle.toFixed(1)} 90 92)`);
+
+  // 10-LED shift strip: scales with current car's redlineRpm
+  const rpmRatio = Math.max(0, Math.min(1.05, state.rpm / state.redlineRpm));
+  const litCount = rpmRatio < 0.48 ? 0 : Math.min(10, Math.floor(((rpmRatio - 0.45) / 0.52) * 10));
+  shiftLedEls.forEach((el, idx) => {
+    el.classList.toggle('on', idx < litCount);
+  });
+}
+
+function handleFinish(stats: DragRunStats): void {
+  lastRunStats = stats;
+  const t = TRANSLATIONS[save.lang];
+  const car = getCarDef(save.equippedCar);
+  const isTr = save.lang === 'tr';
+
+  save.totalRaces += 1;
+  save.credits += stats.creditsEarned;
+  save.seasonXp += stats.won ? 180 : 100;
+
+  let isNewRecord = false;
+  if (stats.mode === 'quarter') {
+    if (save.bestEtSec === 0 || stats.etSec < save.bestEtSec) {
+      save.bestEtSec = +stats.etSec.toFixed(3);
+      isNewRecord = true;
     }
-  },
+    save.localLeaderboard.push({
+      name: save.driverName || 'Dyno Pilot',
+      etSec: +stats.etSec.toFixed(3),
+      trapKmh: Math.round(stats.trapKmh),
+      car: car.name
+    });
+    save.localLeaderboard.sort((a, b) => a.etSec - b.etSec);
+    save.localLeaderboard = save.localLeaderboard.slice(0, 10);
+  }
+
+  if (
+    stats.zeroHundredSec > 0 &&
+    (save.bestZeroHundred === 0 || stats.zeroHundredSec < save.bestZeroHundred)
+  ) {
+    save.bestZeroHundred = +stats.zeroHundredSec.toFixed(2);
+  }
+
+  persistSave(save);
+  refreshMenuStats();
+
+  $<HTMLElement>('lblNewRecord').classList.toggle('hidden', !isNewRecord);
+  $<HTMLElement>('lblNewRecord').textContent = t.newRecord;
+  $<HTMLElement>('lblFinishTitle').textContent = stats.won ? t.winTitle : t.loseTitle;
+  $<HTMLElement>('lblFinishSub').textContent = `${car.name} • ${
+    stats.mode === 'quarter' ? (isTr ? '1/4 Mil (402m)' : '1/4 Mile (402m)') : (isTr ? '1/2 Mil (804m)' : '1/2 Mile (804m)')
+  }`;
+
+  $<HTMLElement>('resEt').textContent = `${stats.etSec.toFixed(3)} s`;
+  $<HTMLElement>('resRivalEt').textContent = `${stats.rivalEtSec.toFixed(3)} s`;
+  $<HTMLElement>('resRt').textContent = `${stats.rtSec.toFixed(3)} s`;
+  $<HTMLElement>('resZeroHundred').textContent =
+    stats.zeroHundredSec > 0 ? `${stats.zeroHundredSec.toFixed(2)} s` : '—';
+  $<HTMLElement>('resTrap').textContent = `${Math.round(stats.trapKmh)} km/h`;
+  $<HTMLElement>('resBoost').textContent = `+${stats.maxBar.toFixed(2)} BAR`;
+  $<HTMLElement>('resCredits').textContent = `+${stats.creditsEarned} CR • +${
+    stats.won ? 180 : 100
+  } XP`;
+
+  finishOverlay.classList.remove('hidden');
+  monetization.maybeShowInterstitial(save.totalRaces);
+}
+
+const game = new ApexDragGame(canvas, {
+  onHud: updateHud,
   onToast: showToast,
-  onGameOver: handleGameOver
+  onFinish: handleFinish
 });
 
-function idleLoop(): void {
-  if (!game.running) game.renderIdle();
-  requestAnimationFrame(idleLoop);
-}
-idleLoop();
-
-function applyTranslations(): void {
-  const t = TRANSLATIONS[save.lang];
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
-    const k = el.dataset.i18n as keyof typeof t;
-    const v = t[k];
-    if (typeof v === 'string') el.textContent = v;
-  });
-
-  driverNameInput.placeholder = t.playerPlaceholder;
-  driverNameInput.value = save.driverName;
-  menuBest.textContent = save.bestScore.toLocaleString(save.lang === 'tr' ? 'tr-TR' : 'en-US');
-  menuTopSpeed.textContent = `${save.bestSpeed} ${t.speedUnit.toLowerCase()}`;
-  menuCredits.textContent = `🪙 ${save.credits}`;
-  btnMute.textContent = save.muted ? '🔇' : '🔊';
-  btnMenuMute.textContent = save.muted ? '🔇' : '🔊';
-
-  const params = new URLSearchParams(window.location.search);
-  const cScore = Number(params.get('c'));
-  const cName = params.get('n');
-  if (cScore > 0 && cName) {
-    challengeBanner.textContent = t.challengeText(cName, cScore);
-    challengeBanner.classList.remove('hidden');
-  } else {
-    challengeBanner.classList.add('hidden');
-  }
-}
-
 function startRace(mode: RaceMode): void {
-  lastMode = mode;
+  currentMode = mode;
+  paused = false;
   audio.unlock();
-  save.driverName = driverNameInput.value.trim() || save.driverName;
-  persistSave(save);
+  const car = getCarDef(save.equippedCar);
+  hudCarName.textContent = car.name;
+  hudModeBadge.textContent = mode === 'quarter' ? '1/4 MİL' : '1/2 MİL';
+  hudFinishLabel.textContent = mode === 'quarter' ? '1/4' : '1/2';
 
   menuOverlay.classList.add('hidden');
-  gameOverOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
+  finishOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
 
   game.start(mode, save, save.lang);
 }
 
-function handleGameOver(stats: RaceRunStats): void {
-  lastRunStats = stats;
+function goMenu(): void {
+  paused = false;
+  game.stop();
+  game.renderIdle();
   hud.classList.add('hidden');
+  pauseOverlay.classList.add('hidden');
+  finishOverlay.classList.add('hidden');
+  menuOverlay.classList.remove('hidden');
+  refreshMenuStats();
+}
 
-  const isNew = stats.score > save.bestScore;
-  if (isNew) save.bestScore = stats.score;
-  save.bestSpeed = Math.max(save.bestSpeed, stats.topSpeedKmh);
-  save.credits += stats.creditsEarned;
-  save.seasonXp += stats.score;
-  save.totalRaces += 1;
-
-  save.localLeaderboard.push({
-    name: save.driverName,
-    score: stats.score,
-    speed: stats.topSpeedKmh,
-    date: new Date().toISOString().slice(0, 10)
-  });
-  save.localLeaderboard.sort((a, b) => b.score - a.score);
-  save.localLeaderboard = save.localLeaderboard.slice(0, 10);
-
-  persistSave(save);
-  applyTranslations();
-  void monetization.maybeShowInterstitial(save.totalRaces);
-
-  const t = TRANSLATIONS[save.lang];
-  goNewRecord.style.display = isNew ? 'inline-block' : 'none';
-  goNewRecord.textContent = t.newRecord;
-  goTitle.textContent =
-    stats.score >= 12000 ? t.goTitles[2] : stats.reason === 'crash' ? t.goTitles[1] : t.goTitles[0];
-  goScore.textContent = stats.score.toLocaleString(save.lang === 'tr' ? 'tr-TR' : 'en-US');
-  goSpeed.textContent = `🚀 ${stats.topSpeedKmh} km/h`;
-  goNearMiss.textContent = `⚡ ${stats.nearMisses}`;
-  goCredits.textContent = `🪙 +${stats.creditsEarned}`;
-
-  renderShareCard(shareCardCanvas, save.driverName, stats, save.lang);
-  gameOverOverlay.classList.remove('hidden');
+function togglePause(force?: boolean): void {
+  if (!hud.classList.contains('hidden') && finishOverlay.classList.contains('hidden')) {
+    paused = force !== undefined ? force : !paused;
+    game.setPaused(paused);
+    pauseOverlay.classList.toggle('hidden', !paused);
+  }
 }
 
 function renderGarage(): void {
   const t = TRANSLATIONS[save.lang];
-  garageCredits.textContent = String(save.credits);
-  tabCars.classList.toggle('active', garageTab === 'cars');
-  tabTuning.classList.toggle('active', garageTab === 'tuning');
-  garageList.innerHTML = '';
+  const isTr = save.lang === 'tr';
+  $<HTMLElement>('garageCredits').textContent = `${save.credits} CR`;
 
-  if (garageTab === 'cars') {
-    for (const car of SUPERCARS) {
-      const owned = save.unlockedCars.includes(car.id);
-      const eq = save.equippedCar === car.id;
-      const div = document.createElement('div');
-      div.className = `list-item ${eq ? 'equipped' : ''}`;
-      div.innerHTML = `
-        <div>
-          <div class="item-title">${car.emoji} ${car.name}</div>
-          <div class="item-desc">🚀 ${car.maxSpeedKmh} km/h • ⚡ Accel x${car.accelMult}</div>
-        </div>
-        <button class="btn-mini ${eq ? 'equipped' : owned ? 'owned' : ''}" ${!owned && save.credits < car.price ? 'disabled' : ''}>
-          ${eq ? t.equipped : owned ? t.equip : `🪙 ${car.price} ${t.buy}`}
-        </button>
-      `;
-      div.querySelector('button')!.addEventListener('click', () => {
-        if (owned) {
-          save.equippedCar = car.id;
-          persistSave(save);
-          renderGarage();
-        } else if (save.credits >= car.price) {
+  const body = $<HTMLElement>('garageBody');
+  body.innerHTML = '';
+
+  const carsHeading = document.createElement('div');
+  carsHeading.className = 'garage-section-title';
+  carsHeading.textContent = isTr ? 'Araçlar' : 'Vehicles';
+  body.appendChild(carsHeading);
+
+  for (const car of SUPERCARS) {
+    const owned = save.unlockedCars.includes(car.id);
+    const equipped = save.equippedCar === car.id;
+    const specs = getTunedSpecs(car.id);
+
+    const card = document.createElement('div');
+    card.className = `card-item${equipped ? ' active' : ''}`;
+    card.innerHTML = `
+      <div class="card-info">
+        <h4>${car.name}</h4>
+        <p>${isTr ? car.subtitleTr : car.subtitleEn}</p>
+        <div class="card-specs">${specs.hp} HP • ${specs.torque} Nm • +${specs.boost} BAR</div>
+      </div>
+    `;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mini-btn${equipped ? ' owned' : ''}`;
+    if (equipped) {
+      btn.textContent = t.equipped;
+      btn.disabled = true;
+    } else if (owned) {
+      btn.textContent = t.equip;
+      btn.addEventListener('click', () => {
+        save.equippedCar = car.id;
+        persistSave(save);
+        renderGarage();
+      });
+    } else {
+      btn.textContent = `${t.buy} (${car.price} CR)`;
+      btn.disabled = save.credits < car.price;
+      btn.addEventListener('click', () => {
+        if (save.credits >= car.price) {
           save.credits -= car.price;
           save.unlockedCars.push(car.id);
           save.equippedCar = car.id;
-          audio.playCheckpoint();
           persistSave(save);
-          applyTranslations();
+          refreshMenuStats();
           renderGarage();
         }
       });
-      garageList.appendChild(div);
     }
-  } else {
-    for (const tu of TUNING_DEFS) {
-      const lvl = save.tuning[tu.id];
-      const maxed = lvl >= tu.maxLevel;
-      const cost = tu.baseCost + lvl * 95;
-      const div = document.createElement('div');
-      div.className = 'list-item';
-      div.innerHTML = `
-        <div>
-          <div class="item-title">${tu.emoji} ${save.lang === 'tr' ? tu.nameTr : tu.nameEn} (Lv.${lvl}/${tu.maxLevel})</div>
-          <div class="item-desc">${save.lang === 'tr' ? tu.descTr : tu.descEn}</div>
-        </div>
-        <button class="btn-mini" ${maxed || save.credits < cost ? 'disabled' : ''}>
-          ${maxed ? t.maxed : `🪙 ${cost} ${t.upgrade}`}
-        </button>
-      `;
-      div.querySelector('button')!.addEventListener('click', () => {
-        if (!maxed && save.credits >= cost) {
-          save.credits -= cost;
-          save.tuning[tu.id]++;
-          audio.playCheckpoint();
-          persistSave(save);
-          applyTranslations();
-          renderGarage();
-        }
-      });
-      garageList.appendChild(div);
-    }
+    card.appendChild(btn);
+    body.appendChild(card);
   }
+
+  const tuneHeading = document.createElement('div');
+  tuneHeading.className = 'garage-section-title';
+  tuneHeading.textContent = isTr ? 'Dyno Parçaları' : 'Dyno Tuning';
+  body.appendChild(tuneHeading);
+
+  for (const item of TUNING_DEFS) {
+    const lvl = save.tuning[item.id] || 0;
+    const isMax = lvl >= item.maxLevel;
+    const cost = Math.round(item.baseCost * Math.pow(1.45, lvl));
+
+    const card = document.createElement('div');
+    card.className = 'card-item';
+    card.innerHTML = `
+      <div class="card-info">
+        <h4>${item.emoji} ${isTr ? item.nameTr : item.nameEn} (Lv ${lvl}/${item.maxLevel})</h4>
+        <p>${isTr ? item.descTr : item.descEn}</p>
+      </div>
+    `;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mini-btn${isMax ? ' owned' : ''}`;
+    btn.textContent = isMax ? t.maxed : `${t.upgrade} (${cost} CR)`;
+    btn.disabled = isMax || save.credits < cost;
+    btn.addEventListener('click', () => {
+      if (!isMax && save.credits >= cost) {
+        save.credits -= cost;
+        save.tuning[item.id] = lvl + 1;
+        persistSave(save);
+        refreshMenuStats();
+        renderGarage();
+      }
+    });
+    card.appendChild(btn);
+    body.appendChild(card);
+  }
+
+  const note = document.createElement('div');
+  note.className = 'note-box';
+  note.textContent = t.storeStubNote;
+  body.appendChild(note);
 }
 
 function renderSeason(): void {
   const t = TRANSLATIONS[save.lang];
-  seasonXpBadge.textContent = save.seasonXp.toLocaleString(save.lang === 'tr' ? 'tr-TR' : 'en-US');
-  seasonList.innerHTML = '';
-  for (const m of SEASON_TIERS) {
-    const claimed = save.claimedTiers.includes(m.id);
-    const ready = !claimed && save.seasonXp >= m.xpReq;
-    const div = document.createElement('div');
-    div.className = 'list-item';
-    div.innerHTML = `
-      <div>
-        <div class="item-title">${save.lang === 'tr' ? m.titleTr : m.titleEn}</div>
-        <div class="item-desc">${Math.min(save.seasonXp, m.xpReq)} / ${m.xpReq} XP • 🪙 +${m.rewardCredits}</div>
+  const isTr = save.lang === 'tr';
+  const body = $<HTMLElement>('seasonBody');
+  body.innerHTML = `<div class="note-box">${isTr ? 'Toplam Sezon XP' : 'Total Season XP'}: <strong>${save.seasonXp} XP</strong></div>`;
+
+  for (const tier of SEASON_TIERS) {
+    const claimed = save.claimedTiers.includes(tier.id);
+    const unlocked = save.seasonXp >= tier.xpReq;
+    const row = document.createElement('div');
+    row.className = `card-item${claimed ? ' active' : ''}`;
+    row.innerHTML = `
+      <div class="card-info">
+        <h4>${isTr ? tier.titleTr : tier.titleEn}</h4>
+        <p>${tier.xpReq} XP • +${tier.rewardCredits} CR</p>
       </div>
-      <button class="btn-mini" ${!ready ? 'disabled' : ''}>${claimed ? t.claimed : t.claim}</button>
     `;
-    if (ready) {
-      div.querySelector('button')!.addEventListener('click', () => {
-        save.claimedTiers.push(m.id);
-        save.credits += m.rewardCredits;
-        audio.playCheckpoint();
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `mini-btn${claimed ? ' owned' : ''}`;
+    btn.textContent = claimed ? t.claimed : `${t.claim} (+${tier.rewardCredits})`;
+    btn.disabled = claimed || !unlocked;
+    btn.addEventListener('click', () => {
+      if (!claimed && unlocked) {
+        save.claimedTiers.push(tier.id);
+        save.credits += tier.rewardCredits;
         persistSave(save);
-        applyTranslations();
+        refreshMenuStats();
         renderSeason();
-      });
-    }
-    seasonList.appendChild(div);
+      }
+    });
+    row.appendChild(btn);
+    body.appendChild(row);
   }
 }
 
-function renderLeaderboard(): void {
-  leaderboardList.innerHTML = '';
-  save.localLeaderboard.forEach((e, i) => {
-    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-    const div = document.createElement('div');
-    div.className = 'list-item';
-    div.innerHTML = `
+function renderLeaders(): void {
+  const body = $<HTMLElement>('leadersBody');
+  body.innerHTML = '';
+  const sorted = [...save.localLeaderboard].sort((a, b) => a.etSec - b.etSec);
+  sorted.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = 'leader-row';
+    row.innerHTML = `
+      <span class="leader-rank">#${idx + 1}</span>
       <div>
-        <div class="item-title">${medal} ${e.name}</div>
-        <div class="item-desc">${e.speed} km/h • ${e.date}</div>
+        <strong>${entry.name}</strong>
+        <div class="leader-car">${entry.car}</div>
       </div>
-      <div class="stat-val">${e.score.toLocaleString(save.lang === 'tr' ? 'tr-TR' : 'en-US')}</div>
+      <span class="leader-car">${entry.trapKmh} km/h</span>
+      <strong class="leader-et">${entry.etSec.toFixed(3)} s</strong>
     `;
-    leaderboardList.appendChild(div);
+    body.appendChild(row);
   });
 }
 
-function openInfoModal(tab: InfoTab): void {
-  const c = getInfoHtml(tab, save.lang);
-  infoModalTitle.textContent = c.title;
-  infoModalBody.innerHTML = c.html;
-  infoTabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  infoOverlay.classList.remove('hidden');
+function openInfo(tab: InfoTab): void {
+  const content = getInfoHtml(tab, save.lang);
+  $<HTMLElement>('infoModalTitle').textContent = content.title;
+  $<HTMLElement>('infoModalBody').innerHTML = content.html;
+  infoModal.classList.remove('hidden');
 }
 
-// Event Listeners
-btnPlayCircuit.addEventListener('click', () => startRace('circuit'));
-btnPlayBlitz.addEventListener('click', () => startRace('blitz'));
-btnRetry.addEventListener('click', () => startRace(lastMode));
-btnGoMenu.addEventListener('click', () => {
-  gameOverOverlay.classList.add('hidden');
-  menuOverlay.classList.remove('hidden');
+function bindHoldButton(btn: HTMLElement, onChange: (active: boolean) => void): void {
+  const start = (e: Event) => {
+    e.preventDefault();
+    audio.unlock();
+    btn.classList.add('active');
+    onChange(true);
+  };
+  const end = (e: Event) => {
+    e.preventDefault();
+    btn.classList.remove('active');
+    onChange(false);
+  };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('pointerleave', end);
+}
+
+// Cockpit controls (touch + pointer)
+bindHoldButton($<HTMLElement>('btnThrottle'), (active) => game.setThrottle(active));
+bindHoldButton($<HTMLElement>('btnBrake'), (active) => game.setBraking(active));
+
+$<HTMLElement>('btnGearUp').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  game.upshift();
+});
+$<HTMLElement>('btnGearDown').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  game.downshift();
 });
 
-btnLang.addEventListener('click', () => {
-  save.lang = save.lang === 'tr' ? 'en' : 'tr';
-  persistSave(save);
-  applyTranslations();
+// Keyboard controls
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.code === 'ArrowRight' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+    e.preventDefault();
+    audio.unlock();
+    $<HTMLElement>('btnThrottle').classList.add('active');
+    game.setThrottle(true);
+  } else if (e.code === 'ArrowLeft' || e.code === 'KeyS' || e.code === 'ArrowDown') {
+    e.preventDefault();
+    $<HTMLElement>('btnBrake').classList.add('active');
+    game.setBraking(true);
+  } else if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat) {
+    e.preventDefault();
+    audio.unlock();
+    game.upshift();
+  } else if ((e.code === 'KeyQ' || e.code === 'KeyA') && !e.repeat) {
+    e.preventDefault();
+    audio.unlock();
+    game.downshift();
+  } else if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+    togglePause();
+  }
 });
 
-function toggleMute(): void {
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'ArrowRight' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+    $<HTMLElement>('btnThrottle').classList.remove('active');
+    game.setThrottle(false);
+  } else if (e.code === 'ArrowLeft' || e.code === 'KeyS' || e.code === 'ArrowDown') {
+    $<HTMLElement>('btnBrake').classList.remove('active');
+    game.setBraking(false);
+  }
+});
+
+// Menu & modal actions
+$<HTMLElement>('btnPlayQuarter').addEventListener('click', () => startRace('quarter'));
+$<HTMLElement>('btnPlayHalf').addEventListener('click', () => startRace('half'));
+$<HTMLElement>('btnPlayAgain').addEventListener('click', () => startRace(currentMode));
+$<HTMLElement>('btnPauseRestart').addEventListener('click', () => startRace(currentMode));
+$<HTMLElement>('btnPause').addEventListener('click', () => togglePause(true));
+$<HTMLElement>('btnResume').addEventListener('click', () => togglePause(false));
+$<HTMLElement>('btnPauseMenu').addEventListener('click', goMenu);
+$<HTMLElement>('btnFinishMenu').addEventListener('click', goMenu);
+
+function toggleSound(): void {
   save.muted = !save.muted;
   audio.muted = save.muted;
+  if (save.muted) audio.stopEngine();
   persistSave(save);
-  applyTranslations();
+  syncTranslations();
 }
-btnMute.addEventListener('click', toggleMute);
-btnMenuMute.addEventListener('click', toggleMute);
 
-btnPause.addEventListener('click', () => {
-  game.setPaused(true);
-  pauseOverlay.classList.remove('hidden');
-});
-btnResume.addEventListener('click', () => {
-  pauseOverlay.classList.add('hidden');
-  game.setPaused(false);
-});
-btnQuit.addEventListener('click', () => {
-  game.stop();
-  pauseOverlay.classList.add('hidden');
-  hud.classList.add('hidden');
-  menuOverlay.classList.remove('hidden');
+$<HTMLElement>('btnMute').addEventListener('click', toggleSound);
+$<HTMLElement>('btnMenuMute').addEventListener('click', toggleSound);
+
+$<HTMLElement>('btnLang').addEventListener('click', () => {
+  save.lang = save.lang === 'tr' ? 'en' : 'tr';
+  persistSave(save);
+  syncTranslations();
 });
 
-btnGarage.addEventListener('click', () => {
-  renderGarage();
-  garageOverlay.classList.remove('hidden');
-});
-btnCloseGarage.addEventListener('click', () => garageOverlay.classList.add('hidden'));
-tabCars.addEventListener('click', () => {
-  garageTab = 'cars';
-  renderGarage();
-});
-tabTuning.addEventListener('click', () => {
-  garageTab = 'tuning';
-  renderGarage();
+inputDriverName.addEventListener('change', () => {
+  save.driverName = inputDriverName.value.trim() || 'Dyno Pilot';
+  persistSave(save);
 });
 
-btnSeason.addEventListener('click', () => {
+$<HTMLElement>('btnGarage').addEventListener('click', () => {
+  renderGarage();
+  garageModal.classList.remove('hidden');
+});
+$<HTMLElement>('btnCloseGarage').addEventListener('click', () => {
+  garageModal.classList.add('hidden');
+});
+
+$<HTMLElement>('btnSeason').addEventListener('click', () => {
   renderSeason();
-  seasonOverlay.classList.remove('hidden');
+  seasonModal.classList.remove('hidden');
 });
-btnCloseSeason.addEventListener('click', () => seasonOverlay.classList.add('hidden'));
-
-btnLeaderboard.addEventListener('click', () => {
-  renderLeaderboard();
-  leaderboardOverlay.classList.remove('hidden');
+$<HTMLElement>('btnCloseSeason').addEventListener('click', () => {
+  seasonModal.classList.add('hidden');
 });
-btnCloseLeaderboard.addEventListener('click', () => leaderboardOverlay.classList.add('hidden'));
 
-btnHowTo.addEventListener('click', () => openInfoModal('howto'));
-btnPrivacy.addEventListener('click', () => openInfoModal('privacy'));
-btnLegal.addEventListener('click', () => openInfoModal('legal'));
-btnCloseInfo.addEventListener('click', () => infoOverlay.classList.add('hidden'));
-infoTabs.forEach((b) =>
-  b.addEventListener('click', () => openInfoModal((b.dataset.tab as InfoTab) || 'howto'))
-);
+$<HTMLElement>('btnLeaders').addEventListener('click', () => {
+  renderLeaders();
+  leadersModal.classList.remove('hidden');
+});
+$<HTMLElement>('btnCloseLeaders').addEventListener('click', () => {
+  leadersModal.classList.add('hidden');
+});
 
-btnShareChallenge.addEventListener('click', async () => {
+document.querySelectorAll<HTMLElement>('[data-info]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tab = (btn.dataset.info as InfoTab) || 'howto';
+    openInfo(tab);
+  });
+});
+$<HTMLElement>('btnCloseInfo').addEventListener('click', () => {
+  infoModal.classList.add('hidden');
+});
+
+$<HTMLElement>('btnDownloadCard').addEventListener('click', () => {
   if (!lastRunStats) return;
-  const ok = await shareChallenge(save.driverName, lastRunStats.score, save.lang);
-  if (ok) showToast(save.lang === 'tr' ? '🔗 Meydan okuma linki hazır!' : '🔗 Challenge link ready!');
-});
-btnDownloadCard.addEventListener('click', () => downloadCard(shareCardCanvas));
-
-// Controls: On-screen buttons, Drag Steering, Keyboard
-btnSteerLeft.addEventListener('pointerdown', () => game.setSteer(-1));
-btnSteerLeft.addEventListener('pointerup', () => game.setSteer(0));
-btnSteerLeft.addEventListener('pointerleave', () => game.setSteer(0));
-
-btnSteerRight.addEventListener('pointerdown', () => game.setSteer(1));
-btnSteerRight.addEventListener('pointerup', () => game.setSteer(0));
-btnSteerRight.addEventListener('pointerleave', () => game.setSteer(0));
-
-btnBrake.addEventListener('pointerdown', () => game.setBraking(true));
-btnBrake.addEventListener('pointerup', () => game.setBraking(false));
-btnBrake.addEventListener('pointerleave', () => game.setBraking(false));
-
-btnNitro.addEventListener('pointerdown', () => game.setNitro(true));
-btnNitro.addEventListener('pointerup', () => game.setNitro(false));
-btnNitro.addEventListener('pointerleave', () => game.setNitro(false));
-
-let dragStartX = 0;
-let dragSteer = false;
-canvas.addEventListener('pointerdown', (e) => {
-  if (!game.running || game.paused) return;
-  dragStartX = e.clientX;
-  dragSteer = true;
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!dragSteer || !game.running || game.paused) return;
-  const dx = e.clientX - dragStartX;
-  game.setSteer(Math.max(-1, Math.min(1, dx / 75)));
-});
-canvas.addEventListener('pointerup', () => {
-  dragSteer = false;
-  game.setSteer(0);
+  const car = getCarDef(save.equippedCar);
+  const url = generateShareCard({
+    driverName: save.driverName || 'Dyno Pilot',
+    carName: car.name,
+    stats: lastRunStats,
+    lang: save.lang
+  });
+  downloadShareCard(url);
 });
 
-const keys = new Set<string>();
-function updateKeyControls(): void {
-  let steer = 0;
-  if (keys.has('ArrowLeft') || keys.has('KeyA')) steer -= 1;
-  if (keys.has('ArrowRight') || keys.has('KeyD')) steer += 1;
-  game.setSteer(steer);
-  game.setBraking(keys.has('ArrowDown') || keys.has('KeyS'));
-  game.setNitro(keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW'));
+$<HTMLElement>('btnShareChallenge').addEventListener('click', async () => {
+  const etSec = lastRunStats ? lastRunStats.etSec : save.bestEtSec || 11.5;
+  const res = await shareOrCopyChallenge({
+    driverName: save.driverName || 'Dyno Pilot',
+    etSec,
+    lang: save.lang
+  });
+  if (res === 'copied') {
+    showToast(
+      save.lang === 'tr'
+        ? '📋 Meydan okuma linki kopyalandı!'
+        : '📋 Challenge link copied!'
+    );
+  }
+});
+
+// Challenge query params check (?c=<ms>&n=<name>)
+const params = new URLSearchParams(window.location.search);
+const challengeMs = Number(params.get('c'));
+const challengerName = params.get('n');
+if (challengeMs > 0 && challengerName) {
+  challengeBanner.textContent = TRANSLATIONS[save.lang].challengeText(challengerName, challengeMs);
+  challengeBanner.classList.remove('hidden');
 }
-window.addEventListener('keydown', (e) => {
-  if (!game.running || game.paused) return;
-  keys.add(e.code);
-  updateKeyControls();
-});
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  updateKeyControls();
-});
 
-if ('serviceWorker' in navigator) {
+// Init audio, monetization stub, and render idle scene
+audio.muted = save.muted;
+monetization.init(save.vipAdFree);
+syncTranslations();
+game.renderIdle();
+
+// Register PWA Service Worker
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-
-applyTranslations();
