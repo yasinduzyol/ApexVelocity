@@ -249,7 +249,7 @@ function startRace(mode: RaceMode): void {
 function goMenu(): void {
   paused = false;
   game.stop();
-  game.renderIdle();
+  game.renderIdle(save.equippedCar);
   hud.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   finishOverlay.classList.add('hidden');
@@ -605,7 +605,7 @@ if (challengeMs > 0 && challengerName) {
 audio.muted = save.muted;
 monetization.init(save.vipAdFree);
 syncTranslations();
-game.renderIdle();
+game.renderIdle(save.equippedCar);
 
 // Register PWA Service Worker
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

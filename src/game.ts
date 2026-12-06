@@ -69,8 +69,9 @@ export class ApexDragGame {
   public lang: Lang = 'tr';
   private mode: RaceMode = 'quarter';
   private raceDistM = 402.33;
-  private car!: DragCarDef;
-  private rivalCar!: DragCarDef;
+  private car: DragCarDef = SUPERCARS[0];
+  private rivalCar: DragCarDef = SUPERCARS[1];
+  private rivalAcc = 6.45;
   private save!: SaveData;
 
   private phase: 'staging' | 'racing' | 'finished' = 'staging';
@@ -145,6 +146,9 @@ export class ApexDragGame {
     this.car = SUPERCARS.find((c) => c.id === save.equippedCar) || SUPERCARS[0];
     const rivalIdx = (SUPERCARS.findIndex((c) => c.id === this.car.id) + 1) % SUPERCARS.length;
     this.rivalCar = SUPERCARS[rivalIdx];
+    const playerEqHp =
+      (this.car.baseHp + save.tuning.turbo * 35) * (1 + save.tuning.ecu * 0.12);
+    this.rivalAcc = 6.25 + ((playerEqHp - 210) / 500) * 3.0 + (Math.random() * 0.25 - 0.12);
 
     this.running = true;
     this.paused = false;
@@ -205,7 +209,14 @@ export class ApexDragGame {
     }
   }
 
-  public renderIdle(): void {
+  public renderIdle(equippedCarId?: string): void {
+    if (equippedCarId) {
+      this.car = SUPERCARS.find((c) => c.id === equippedCarId) || SUPERCARS[0];
+      const rivalIdx = (SUPERCARS.findIndex((c) => c.id === this.car.id) + 1) % SUPERCARS.length;
+      this.rivalCar = SUPERCARS[rivalIdx];
+    }
+    this.playerDist = 0;
+    this.rivalDist = 0;
     this.drawScene(0);
   }
 
@@ -432,13 +443,12 @@ export class ApexDragGame {
       this.zeroHundredSec = this.etSec;
     }
 
-    // Rival AI progression
+    // Rival AI progression (balanced side-by-side competition)
     if (!this.rivalFinished) {
-      const rivalTopAcc = (this.rivalCar.baseHp / 210) * 8.2;
-      const rivalDrag = 0.00062;
-      const targetWait = 0.14;
+      const rivalDrag = 0.00048;
+      const targetWait = 0.16;
       if (this.etSec > targetWait) {
-        this.rivalSpeedMs += (rivalTopAcc - this.rivalSpeedMs * this.rivalSpeedMs * rivalDrag) * dt;
+        this.rivalSpeedMs += (this.rivalAcc - this.rivalSpeedMs * this.rivalSpeedMs * rivalDrag) * dt;
         this.rivalDist += this.rivalSpeedMs * dt;
         this.rivalWheelAngle += (this.rivalSpeedMs * dt) / 0.32;
       }
@@ -587,13 +597,21 @@ export class ApexDragGame {
 
     // 2. Two-Lane Drag Strip Asphalt
     const roadTop = skyH;
-    const roadH = this.height * 0.34;
+    const roadH = this.height * 0.33;
     const roadG = ctx.createLinearGradient(0, roadTop, 0, roadTop + roadH);
-    roadG.addColorStop(0, '#171b26');
-    roadG.addColorStop(0.5, '#1f2433');
-    roadG.addColorStop(1, '#12151f');
+    roadG.addColorStop(0, '#1e2433');
+    roadG.addColorStop(0.5, '#252c3d');
+    roadG.addColorStop(1, '#141923');
     ctx.fillStyle = roadG;
     ctx.fillRect(0, roadTop, this.width, roadH);
+
+    // Rubber burnout tracks near start line
+    const rubberX = (0 - camX) * pxPerMeter;
+    if (rubberX > -600 && rubberX < this.width + 100) {
+      ctx.fillStyle = 'rgba(10, 12, 18, 0.45)';
+      ctx.fillRect(rubberX - 30, roadTop + roadH * 0.35, 360, 14);
+      ctx.fillRect(rubberX - 30, roadTop + roadH * 0.74, 420, 18);
+    }
 
     // Lane divider dashes scrolling at track speed
     const laneMidY = roadTop + roadH * 0.48;
@@ -626,6 +644,7 @@ export class ApexDragGame {
       ctx.textAlign = 'center';
       ctx.fillText(mk.lbl, mx, roadTop - 9);
     }
+    ctx.textAlign = 'left';
 
     // Christmas Tree at Start Line (0m)
     const treeX = (1.8 - camX) * pxPerMeter;
@@ -696,115 +715,134 @@ export class ApexDragGame {
     backfire: boolean,
     braking: boolean
   ): void {
+    if (!car) return;
     const ctx = this.ctx;
-    const len = Math.min(230, this.width * 0.42) * scale;
-    const h = len * 0.31;
+    const len = Math.max(150, Math.min(250, this.width * 0.38)) * scale;
+    const h = len * 0.32;
 
     ctx.save();
     ctx.translate(cx, groundY);
 
-    // Ground ambient shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    // Ground ambient shadow + subtle neon underglow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
     ctx.beginPath();
-    ctx.ellipse(0, 2, len * 0.52, 8 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 2, len * 0.52, 9 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Forward Volumetric Headlight Beam
-    const beamG = ctx.createLinearGradient(len * 0.46, -h * 0.4, len * 1.45, -h * 0.1);
-    beamG.addColorStop(0, 'rgba(224, 242, 254, 0.32)');
+    const beamG = ctx.createLinearGradient(len * 0.45, -h * 0.38, len * 1.5, -h * 0.08);
+    beamG.addColorStop(0, 'rgba(224, 242, 254, 0.36)');
     beamG.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = beamG;
     ctx.beginPath();
-    ctx.moveTo(len * 0.46, -h * 0.44);
-    ctx.lineTo(len * 1.45, -h * 0.72);
-    ctx.lineTo(len * 1.45, 6);
-    ctx.lineTo(len * 0.46, -h * 0.2);
+    ctx.moveTo(len * 0.45, -h * 0.46);
+    ctx.lineTo(len * 1.5, -h * 0.75);
+    ctx.lineTo(len * 1.5, 8);
+    ctx.lineTo(len * 0.45, -h * 0.18);
     ctx.closePath();
     ctx.fill();
 
     ctx.save();
     ctx.rotate(pitch);
 
-    // Sculpted Metallic Car Profile
-    const paint = ctx.createLinearGradient(0, -h * 1.1, 0, -h * 0.14);
-    paint.addColorStop(0, car.bodyColor);
-    paint.addColorStop(0.55, car.bodyColor);
+    // Sculpted Metallic Car Profile with specular top highlight
+    const paint = ctx.createLinearGradient(0, -h * 1.08, 0, -h * 0.16);
+    paint.addColorStop(0, '#ffffff44');
+    paint.addColorStop(0.18, car.bodyColor);
+    paint.addColorStop(0.68, car.bodyColor);
     paint.addColorStop(1, '#090d16');
     ctx.fillStyle = paint;
 
     ctx.beginPath();
-    ctx.moveTo(-len * 0.48, -h * 0.22); // rear bumper bottom
+    ctx.moveTo(-len * 0.48, -h * 0.2); // rear bumper bottom
     ctx.lineTo(-len * 0.49, -h * 0.62); // rear trunk edge
     if (car.bodyStyle === 'wagon') {
-      ctx.lineTo(-len * 0.43, -h * 1.04); // wagon D-pillar
-      ctx.lineTo(len * 0.08, -h * 1.05);  // long wagon roof
+      ctx.lineTo(-len * 0.43, -h * 1.05); // wagon D-pillar
+      ctx.lineTo(len * 0.08, -h * 1.06);  // long wagon roof
     } else if (car.bodyStyle === 'hatch') {
-      ctx.lineTo(-len * 0.41, -h * 1.02);
-      ctx.lineTo(len * 0.06, -h * 1.04);
+      ctx.lineTo(-len * 0.41, -h * 1.03);
+      ctx.lineTo(len * 0.06, -h * 1.05);
     } else {
-      ctx.lineTo(-len * 0.34, -h * 0.68); // trunk deck
-      ctx.lineTo(-len * 0.18, -h * 1.04); // fastback C-pillar
-      ctx.lineTo(len * 0.1, -h * 1.04);   // roof
+      ctx.lineTo(-len * 0.34, -h * 0.69); // trunk deck
+      ctx.lineTo(-len * 0.18, -h * 1.05); // fastback C-pillar
+      ctx.lineTo(len * 0.1, -h * 1.05);   // roof
     }
-    ctx.lineTo(len * 0.26, -h * 0.68);    // windshield base
-    ctx.lineTo(len * 0.48, -h * 0.56);    // hood nose
-    ctx.lineTo(len * 0.49, -h * 0.22);    // front splitter
+    ctx.lineTo(len * 0.27, -h * 0.68);    // windshield base
+    ctx.lineTo(len * 0.47, -h * 0.56);    // hood nose
+    ctx.lineTo(len * 0.50, -h * 0.35);    // front grille
+    ctx.lineTo(len * 0.49, -h * 0.2);     // front splitter
     ctx.closePath();
     ctx.fill();
 
-    // Glossy side highlight line
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.5;
+    // Subtle crisp roof/beltline rim highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.lineWidth = 1.6 * scale;
     ctx.beginPath();
-    ctx.moveTo(-len * 0.44, -h * 0.58);
-    ctx.lineTo(len * 0.44, -h * 0.52);
+    ctx.moveTo(-len * 0.45, -h * 0.6);
+    ctx.lineTo(len * 0.46, -h * 0.53);
     ctx.stroke();
 
-    // Side Windows (Dark tinted glass)
+    // Front splitter & side skirt trim
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-len * 0.48, -h * 0.23, len * 0.98, 4 * scale);
+
+    // Side Windows (Dark tinted glass + sky glare)
     ctx.fillStyle = '#090e1a';
     ctx.beginPath();
     if (car.bodyStyle === 'wagon') {
       ctx.moveTo(-len * 0.39, -h * 0.66);
-      ctx.lineTo(-len * 0.37, -h * 0.96);
-      ctx.lineTo(len * 0.06, -h * 0.97);
+      ctx.lineTo(-len * 0.37, -h * 0.97);
+      ctx.lineTo(len * 0.06, -h * 0.98);
       ctx.lineTo(len * 0.22, -h * 0.66);
     } else {
       ctx.moveTo(-len * 0.26, -h * 0.66);
-      ctx.lineTo(-len * 0.15, -h * 0.96);
-      ctx.lineTo(len * 0.08, -h * 0.96);
+      ctx.lineTo(-len * 0.15, -h * 0.97);
+      ctx.lineTo(len * 0.08, -h * 0.97);
       ctx.lineTo(len * 0.22, -h * 0.66);
     }
     ctx.closePath();
     ctx.fill();
 
+    // B-Pillar & Door seam + Side Mirror
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-len * 0.03, -h * 0.98, 3.5 * scale, h * 0.33);
+    ctx.fillStyle = car.bodyColor;
+    ctx.fillRect(len * 0.12, -h * 0.69, 9 * scale, 6 * scale);
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.03, -h * 0.65);
+    ctx.lineTo(-len * 0.03, -h * 0.24);
+    ctx.stroke();
+
     // GT Rear Wing on Coupe
     if (car.bodyStyle === 'coupe') {
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-len * 0.47, -h * 0.86, len * 0.12, 5 * scale);
-      ctx.fillRect(-len * 0.43, -h * 0.84, 3, h * 0.2);
+      ctx.fillRect(-len * 0.47, -h * 0.87, len * 0.12, 5 * scale);
+      ctx.fillRect(-len * 0.43, -h * 0.85, 3, h * 0.2);
     }
 
     // Taillight & Headlight LEDs
-    ctx.fillStyle = braking ? '#ffffff' : '#ff003c';
+    ctx.fillStyle = braking ? '#ffffff' : '#ff1e4d';
     ctx.shadowColor = '#ef4444';
-    ctx.shadowBlur = 10;
-    ctx.fillRect(-len * 0.49, -h * 0.56, len * 0.06, h * 0.14);
+    ctx.shadowBlur = 12;
+    ctx.fillRect(-len * 0.49, -h * 0.56, len * 0.065, h * 0.15);
     ctx.shadowBlur = 0;
 
     ctx.fillStyle = '#e0f2fe';
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 10;
-    ctx.fillRect(len * 0.43, -h * 0.48, len * 0.06, h * 0.11);
+    ctx.shadowBlur = 12;
+    ctx.fillRect(len * 0.43, -h * 0.49, len * 0.065, h * 0.12);
     ctx.shadowBlur = 0;
 
     // Backfire flame on shift
     if (backfire) {
       ctx.fillStyle = '#fb923c';
       ctx.shadowColor = '#f97316';
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 16;
       ctx.beginPath();
       ctx.moveTo(-len * 0.49, -h * 0.26);
-      ctx.lineTo(-len * 0.63, -h * 0.3);
+      ctx.lineTo(-len * 0.66, -h * 0.31);
       ctx.lineTo(-len * 0.49, -h * 0.18);
       ctx.closePath();
       ctx.fill();
@@ -814,12 +852,12 @@ export class ApexDragGame {
     ctx.restore();
 
     // Spinning Alloy Wheels (Rear & Front)
-    const wheelR = h * 0.34;
+    const wheelR = h * 0.35;
     for (const wx of [-len * 0.3, len * 0.31]) {
       const wy = -wheelR + 2;
       ctx.fillStyle = '#05070c';
       ctx.beginPath();
-      ctx.arc(wx, wy, wheelR + 2, 0, Math.PI * 2);
+      ctx.arc(wx, wy, wheelR + 3, 0, Math.PI * 2);
       ctx.fill();
 
       // Tire & Rim
@@ -829,7 +867,7 @@ export class ApexDragGame {
       ctx.fill();
 
       ctx.strokeStyle = car.rimColor;
-      ctx.lineWidth = 2.2 * scale;
+      ctx.lineWidth = 2.4 * scale;
       ctx.beginPath();
       ctx.arc(wx, wy, wheelR * 0.66, 0, Math.PI * 2);
       ctx.stroke();
@@ -843,9 +881,13 @@ export class ApexDragGame {
         ctx.stroke();
       }
 
-      // Red Brake Caliper
+      // Center cap + Red Brake Caliper
       ctx.fillStyle = '#ef4444';
-      ctx.fillRect(wx - wheelR * 0.3, wy - 2, 4 * scale, 5 * scale);
+      ctx.fillRect(wx - wheelR * 0.34, wy - 2, 5 * scale, 6 * scale);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(wx, wy, 3 * scale, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
