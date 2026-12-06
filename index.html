@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070414" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Apex Velocity: Neon Drift — Arcade Racing | YD Digital Studio</title>
+    <meta
+      name="description"
+      content="Neon otoyolda 350+ km/s hıza çık, trafikte yakın geçişlerle Nitro doldur, süper araçları modifiye et! Web, iOS ve Android."
+    />
+    <meta property="og:title" content="Apex Velocity: Neon Drift — YD Digital Studio" />
+    <meta property="og:description" content="Skorumu ve hız rekorumu geçebilir misin? Tek tıkla yarışa başla!" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="gameCanvas"></canvas>
+
+      <!-- RACING HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-header-group">
+          <div class="hud-top">
+            <div class="hud-pill">
+              <span class="pill-lbl" data-i18n="score">SKOR</span>
+              <span id="hudScore" class="pill-val">0</span>
+            </div>
+
+            <div class="hud-center-pills">
+              <div class="mini-stat">
+                <span class="slot-lbl" id="hudSpeedLbl">KM/S</span>
+                <span class="slot-val speed-val" id="hudSpeed">0</span>
+              </div>
+              <div class="mini-stat" id="hudTimeWrap">
+                <span class="slot-lbl" data-i18n="time">SÜRE</span>
+                <span class="slot-val" id="hudTime">42s</span>
+              </div>
+              <div class="mini-stat">
+                <span class="slot-lbl">ZIRH</span>
+                <span class="slot-val" id="hudShield">🛡️🛡️🛡️</span>
+              </div>
+            </div>
+
+            <div class="hud-actions">
+              <button id="btnMute" class="icon-btn" aria-label="Sound">🔊</button>
+              <button id="btnPause" class="icon-btn" aria-label="Pause">⏸️</button>
+            </div>
+          </div>
+
+          <div class="nitro-bar-wrap">
+            <div id="nitroBar" class="nitro-bar"></div>
+            <span class="nitro-lbl">🔥 NITRO <span id="nitroPct">70%</span></span>
+          </div>
+
+          <div id="toastBanner" class="toast-banner hidden"></div>
+        </div>
+
+        <!-- Bottom Racing Controls -->
+        <div class="hud-bottom">
+          <div class="steer-group">
+            <button id="btnSteerLeft" class="steer-btn" aria-label="Steer Left">◀</button>
+            <button id="btnSteerRight" class="steer-btn" aria-label="Steer Right">▶</button>
+          </div>
+
+          <div class="pedal-group">
+            <button id="btnBrake" class="brake-btn">🛑</button>
+            <button id="btnNitro" class="nitro-btn">🔥 NITRO</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MENU OVERLAY -->
+      <div id="menuOverlay" class="overlay">
+        <div class="card menu-card">
+          <div class="top-bar">
+            <span class="version-badge">NEON DRIFT v1.0</span>
+            <div class="top-actions">
+              <button id="btnLang" class="chip-btn">TR / EN</button>
+              <button id="btnMenuMute" class="chip-btn">🔊</button>
+            </div>
+          </div>
+
+          <div id="challengeBanner" class="challenge-banner hidden"></div>
+
+          <div class="studio-brand" data-i18n="studioTag">YD DIGITAL STUDIO • ARCADE YARIŞ</div>
+          <div class="logo-wrap">
+            <div class="logo-orb">🏎️💨🔥</div>
+            <h1 class="game-title">APEX <span class="accent">VELOCITY</span></h1>
+            <p class="subtitle" data-i18n="subtitle">
+              Virajlarda drift yap, trafikte yakın geçişlerle Nitro doldur ve 350+ km/s hıza çık!
+            </p>
+          </div>
+
+          <div class="stats-row">
+            <div class="stat-box">
+              <span class="stat-label" data-i18n="bestScore">EN YÜKSEK</span>
+              <span id="menuBest" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label" data-i18n="topSpeed">MAKS HIZ</span>
+              <span id="menuTopSpeed" class="stat-val">0 km/s</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label" data-i18n="credits">KREDİ</span>
+              <span id="menuCredits" class="stat-val">🪙 200</span>
+            </div>
+          </div>
+
+          <div class="mode-buttons">
+            <button id="btnPlayCircuit" class="btn-primary pulse">
+              🏁 <span data-i18n="playCircuit">KONTROL NOKTASI</span>
+            </button>
+            <button id="btnPlayBlitz" class="btn-blitz">
+              ⚡ <span data-i18n="playBlitz">SONSUZ OTOYOL</span>
+            </button>
+          </div>
+
+          <div class="secondary-actions">
+            <button id="btnGarage" class="btn-secondary">🏎️ <span data-i18n="garage">Garaj &amp; Tuning</span></button>
+            <button id="btnSeason" class="btn-secondary">🎖️ <span data-i18n="seasonPass">Sezon Yolu</span></button>
+            <button id="btnLeaderboard" class="btn-secondary">🏆 <span data-i18n="leaders">Sıralama</span></button>
+          </div>
+
+          <div class="name-row">
+            <input id="driverNameInput" type="text" maxlength="16" placeholder="Sürücü Adın" />
+          </div>
+
+          <div class="info-links-row">
+            <button id="btnHowTo" class="link-btn">❓ <span data-i18n="howToPlay">Nasıl Oynanır</span></button>
+            <button id="btnPrivacy" class="link-btn">🔒 <span data-i18n="privacy">Gizlilik</span></button>
+            <button id="btnLegal" class="link-btn">⚖️ <span data-i18n="legal">Yasal</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- GARAGE & TUNING MODAL -->
+      <div id="garageOverlay" class="overlay hidden">
+        <div class="card modal-card">
+          <div class="modal-header">
+            <h2>🏎️ <span data-i18n="garageTitle">Süper Araç Garajı &amp; Tuning</span></h2>
+            <span class="hud-pill">🪙 <span id="garageCredits">0</span></span>
+            <button id="btnCloseGarage" class="icon-btn">✕</button>
+          </div>
+          <div class="garage-tabs">
+            <button id="tabCars" class="info-tab active">🏎️ Araçlar</button>
+            <button id="tabTuning" class="info-tab">🔧 Tuning</button>
+          </div>
+          <div id="garageList" class="modal-list"></div>
+          <div class="store-stub-note" data-i18n="storeStubNote"></div>
+        </div>
+      </div>
+
+      <!-- SEASON MODAL -->
+      <div id="seasonOverlay" class="overlay hidden">
+        <div class="card modal-card">
+          <div class="modal-header">
+            <h2>🎖️ <span data-i18n="seasonTitle">Neon Drift Sezon Yolu</span></h2>
+            <span class="hud-pill">XP <span id="seasonXpBadge">0</span></span>
+            <button id="btnCloseSeason" class="icon-btn">✕</button>
+          </div>
+          <div id="seasonList" class="modal-list"></div>
+        </div>
+      </div>
+
+      <!-- LEADERBOARD MODAL -->
+      <div id="leaderboardOverlay" class="overlay hidden">
+        <div class="card modal-card">
+          <div class="modal-header">
+            <h2>🏆 <span data-i18n="leadersTitle">Pist Rekorları</span></h2>
+            <button id="btnCloseLeaderboard" class="icon-btn">✕</button>
+          </div>
+          <div id="leaderboardList" class="modal-list"></div>
+        </div>
+      </div>
+
+      <!-- INFO MODAL -->
+      <div id="infoOverlay" class="overlay hidden">
+        <div class="card modal-card info-modal-card">
+          <div class="modal-header">
+            <h2 id="infoModalTitle">❓ Nasıl Oynanır</h2>
+            <button id="btnCloseInfo" class="icon-btn">✕</button>
+          </div>
+          <div class="info-tabs">
+            <button class="info-tab active" data-tab="howto" data-i18n="howToPlay">Nasıl Oynanır</button>
+            <button class="info-tab" data-tab="privacy" data-i18n="privacy">Gizlilik</button>
+            <button class="info-tab" data-tab="legal" data-i18n="legal">Yasal</button>
+          </div>
+          <div id="infoModalBody" class="info-body"></div>
+        </div>
+      </div>
+
+      <!-- PAUSE MODAL -->
+      <div id="pauseOverlay" class="overlay hidden">
+        <div class="card small-card">
+          <h2 data-i18n="paused">Yarış Duraklatıldı</h2>
+          <button id="btnResume" class="btn-primary" data-i18n="resume">Yarışa Dön</button>
+          <button id="btnQuit" class="btn-secondary" data-i18n="mainMenu">Garaja Dön</button>
+        </div>
+      </div>
+
+      <!-- GAME OVER -->
+      <div id="gameOverOverlay" class="overlay hidden">
+        <div class="card gameover-card">
+          <div id="goNewRecord" class="go-badge" style="display: none">🎉 YENİ REKOR!</div>
+          <h2 id="goTitle">🏁 Süre Bitti!</h2>
+          <div id="goScore" class="go-score-big">0</div>
+          <div class="go-meta">
+            <span id="goSpeed">🚀 0 km/s</span>
+            <span id="goNearMiss">⚡ 0 Yakın Geçiş</span>
+            <span id="goCredits">🪙 +0</span>
+          </div>
+          <div class="share-preview-wrap">
+            <canvas id="shareCardCanvas" width="600" height="340"></canvas>
+          </div>
+          <div class="share-actions">
+            <button id="btnShareChallenge" class="btn-viral">🔥 <span data-i18n="challengeFriends">Rakibe Meydan Oku</span></button>
+            <button id="btnDownloadCard" class="btn-secondary">📸 <span data-i18n="saveCard">Skor Kartını İndir</span></button>
+          </div>
+          <div class="go-bottom">
+            <button id="btnRetry" class="btn-primary">🔄 <span data-i18n="playAgain">Tekrar Yarış</span></button>
+            <button id="btnGoMenu" class="btn-secondary" data-i18n="mainMenu">Garaja Dön</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
