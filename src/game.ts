@@ -275,7 +275,7 @@ export class ApexRaceGame {
 
   private loop = (now: number): void => {
     if (!this.running || this.paused) return;
-    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    const dt = Math.max(0.001, Math.min((now - this.lastTime) / 1000, 0.05));
     this.lastTime = now;
 
     this.update(dt);
@@ -330,9 +330,9 @@ export class ApexRaceGame {
     }
 
     // Advance road position
-    const prevSeg = Math.floor(this.position / SEG_LEN) % TOTAL_SEGS;
-    this.position = (this.position + this.speed * dt) % trackLen;
-    const curSegIdx = Math.floor(this.position / SEG_LEN) % TOTAL_SEGS;
+    const prevSeg = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
+    this.position = (((this.position + this.speed * dt) % trackLen) + trackLen) % trackLen;
+    const curSegIdx = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
     const curSeg = this.segments[curSegIdx];
 
     // Checkpoint check in Circuit mode
@@ -528,7 +528,7 @@ export class ApexRaceGame {
       ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
     }
 
-    const baseIdx = Math.floor(this.position / SEG_LEN) % TOTAL_SEGS;
+    const baseIdx = ((Math.floor(this.position / SEG_LEN) % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS;
     const baseSeg = this.segments[baseIdx];
     this.drawSkyAndHorizon(baseSeg.curve, t);
 
